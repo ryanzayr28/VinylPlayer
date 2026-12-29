@@ -13,17 +13,26 @@ precision highp float;
 uniform sampler2D uPlate, uLight, uMask, uCover, uLabel;
 uniform mat3 uCoverH, uLabelH;
 uniform vec2 uSize;
-uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain;
+uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain, uHue, uSaturation, uContrast;
 uniform vec2 uView;   // REF_W, PAD
 out vec4 color;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 vec2 map(mat3 h, vec2 p){ vec3 q = h * vec3(p, 1.); return q.xy / q.z; }
+// Turn the hue (radians) and scale the saturation, keeping brightness (same weights as CSS hue-rotate).
+vec3 recolour(vec3 c){
+  vec3 grey = vec3(dot(c, vec3(.213, .715, .072)));
+  vec3 d = c - grey;
+  d = d * cos(uHue) + cross(vec3(.57735), d) * sin(uHue);
+  d += grey - vec3(dot(grey + d, vec3(.213, .715, .072)));
+  return clamp(grey + d * uSaturation, 0., 1.);
+}
 void main(){
   vec2 st = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;   // 0..1, y down
   vec2 ref = st * vec2(uView.x, 300.) - vec2(uView.y, 0.);
-  vec3 c = texture(uPlate, st).rgb;
+  vec3 c = recolour(texture(uPlate, st).rgb);
+  c = clamp((c - .35) * uContrast + .35, 0., 1.);
   vec2 m = texture(uMask, st).rg;
-  vec3 light = lin(texture(uLight, st).rgb) / .8;
+  vec3 light = lin(recolour(texture(uLight, st).rgb)) / .8;
   vec2 cu = map(uCoverH, ref);
   vec3 cover = lin(texture(uCover, cu).rgb) * light * uCoverGain + .004;
   c = mix(c, pow(clamp(cover, 0., 1.), vec3(1. / 2.2)), m.r * uHasCover);
@@ -103,6 +112,8 @@ export async function createRoom(canvas) {
     apply(s) {
       gl.uniform1f(u('uExposure'), s.brightness); gl.uniform1f(u('uWarmth'), s.warmth);
       gl.uniform1f(u('uVignette'), s.vignette); gl.uniform1f(u('uCoverGain'), s.coverBrightness);
+      gl.uniform1f(u('uHue'), s.hue * Math.PI / 180); gl.uniform1f(u('uSaturation'), s.saturation);
+      gl.uniform1f(u('uContrast'), s.contrast);
       rpm = s.rpm;
       look = { labelFromCover: s.labelFromCover, labelColor: s.labelColor, showCover: s.showCover };
       surfaces(); render();

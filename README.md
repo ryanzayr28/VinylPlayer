@@ -2,7 +2,7 @@
 Rust + Tauri 2, room path-traced in Blender (16:9), with the cover and record label drawn live (WebGL 2). Follows the Spotify desktop app and shows synced lyrics on the wall (GlassLyrics core).
 
 Controls: move the mouse to show the buttons (settings, full screen, minimize, close). F11 or double-click toggles full screen, Esc leaves it, Ctrl+, opens settings, S changes the lyric style. Drag the picture to move the window.
-Settings: lighting, lyrics, vinyl, sleeve, window and presets. The font is GlassLyrics' stack: SF Pro Display if installed on the PC (Apple does not allow bundling it), otherwise Inter.
+Settings: lighting, room colour (hue, saturation, contrast), lyrics, vinyl, sleeve, window and presets. The font is GlassLyrics' stack: SF Pro Display if installed on the PC (Apple does not allow bundling it), otherwise Inter.
 Not built: moving or swapping furniture and lamp (needs new renders), a Minimalist preset, start with Windows.
 
 Preview with sample lines and a spinning record (needs Python):  `python -m http.server -d ui`, then open http://localhost:8000/?demo
