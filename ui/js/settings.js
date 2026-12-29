@@ -4,7 +4,7 @@ const SERIF = '"Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Geo
 export const STYLES = { rise_word: 'Rise & word glow', rise_glow: 'Rise & glow', word_lift: 'Word lift', plain_sweep: 'Plain sweep', shimmer: 'Shimmer sweep' };
 
 export const DEFAULTS = {
-  brightness: 1, warmth: 0, vignette: .15,
+  brightness: 1, warmth: 0, vignette: .15, hue: 0, saturation: 1, contrast: 1,
   font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#180a03', otherColor: '#3a1d0c', prevOpacity: .12, nextOpacity: .4, activeOpacity: 1,
   letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 40, height: 26.5,
   style: 'rise_word', wordByWord: true, estimateWords: false,
@@ -55,6 +55,7 @@ export function fromGlassLyrics(g) {
 
 const CONTROLS = [
   ['Lighting', [['brightness', 'Brightness', .4, 1.4, .01], ['warmth', 'Warmth', -1, 1, .05], ['vignette', 'Edge shadow', 0, .8, .01]]],
+  ['Room colour', [['hue', 'Hue shift', -180, 180, 1], ['saturation', 'Saturation', 0, 2, .02], ['contrast', 'Contrast', .6, 1.5, .01]]],
   ['Wall lyrics', [['font', 'Font', { [DEFAULT_FONT]: 'SF Pro Display', [SERIF]: 'Editorial serif' }], ['fontSize', 'Size', .6, 1.6, .02], ['weight', 'Weight', 100, 900, 50],
     ['color', 'Current line', 'color'], ['otherColor', 'Other lines', 'color'], ['prevOpacity', 'Past opacity', 0, 1, .02], ['nextOpacity', 'Upcoming opacity', 0, 1, .02],
     ['activeOpacity', 'Current opacity', .3, 1, .02], ['letterSpacing', 'Letter spacing', -.05, .1, .002], ['lineHeight', 'Line spacing', 1, 1.8, .02],
