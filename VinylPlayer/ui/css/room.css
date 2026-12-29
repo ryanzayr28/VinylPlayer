@@ -1,0 +1,12 @@
+html,body{margin:0;height:100%;background:#0b0604;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+#room{display:block;width:100%;height:100%}
+/* Wall lyrics: same renderer and font stack as GlassLyrics, inked onto the wall (no panel). Positions are % of the scene. */
+#lyrics{position:absolute;left:5%;top:7%;width:47%;height:26.5%;mix-blend-mode:multiply;
+  --font:"SF Pro Display","Inter Variable",Inter,"Segoe UI",system-ui,sans-serif;
+  --fw:550;--lh:1.18;--align:left;--text:#3a1d0c;--active:#180a03;--accent:#ffb066;--dim:.38;--dblur:0px;--hl:0;
+  letter-spacing:-.018em;
+  -webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+#lyrics .lv-line{padding:.06em 0;text-shadow:none}
+#lyrics .lv-line.past{opacity:.12}
+#lyrics .lv-msg{padding:0}
