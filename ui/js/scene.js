@@ -10,10 +10,10 @@ const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uPicture, uDecorWall, uDecorTop;
-uniform mat3 uCoverH, uLabelH, uPictureH;
+uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop;
+uniform mat3 uCoverH, uLabelH;
 uniform vec2 uSize;
-uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain, uHue, uSaturation, uContrast, uHasPicture;
+uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain, uHue, uSaturation, uContrast;
 uniform vec2 uView;   // REF_W, PAD
 out vec4 color;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
@@ -39,8 +39,6 @@ void main(){
   vec3 paper = lin(poster.rgb) * light;
   paper = mix(paper, .5 + .42 * (1. - exp(-(paper - .5) / .42)), step(.5, paper));
   c = mix(c, pow(clamp(paper, 0., 1.), vec3(1. / 2.2)), poster.a * texture(uWall, st).r);
-  vec3 pic = lin(texture(uPicture, map(uPictureH, ref)).rgb) * light + .002;
-  c = mix(c, pow(clamp(pic, 0., 1.), vec3(1. / 2.2)), texture(uMask, st).b * uHasPicture);
   vec2 cu = map(uCoverH, ref);
   vec3 cover = lin(texture(uCover, cu).rgb) * light * uCoverGain + .004;
   c = mix(c, pow(clamp(cover, 0., 1.), vec3(1. / 2.2)), m.r * uHasCover);
@@ -84,7 +82,7 @@ export async function createRoom(canvas) {
   gl.linkProgram(prog); gl.useProgram(prog);
   const u = (n) => gl.getUniformLocation(prog, n);
 
-  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((unit) => {
+  const textures = [0, 1, 2, 3, 4, 5, 6, 7].map((unit) => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -98,10 +96,9 @@ export async function createRoom(canvas) {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   };
-  ['uPlate', 'uLight', 'uMask', 'uCover', 'uLabel', 'uWall', 'uPicture', 'uDecorWall', 'uDecorTop'].forEach((n, i) => gl.uniform1i(u(n), i));
+  ['uPlate', 'uLight', 'uMask', 'uCover', 'uLabel', 'uWall', 'uDecorWall', 'uDecorTop'].forEach((n, i) => gl.uniform1i(u(n), i));
   gl.uniformMatrix3fv(u('uCoverH'), false, layout.cover);
   gl.uniformMatrix3fv(u('uLabelH'), false, layout.label);
-  gl.uniformMatrix3fv(u('uPictureH'), false, layout.picture);
   (await Promise.all(['scene/plate.jpg', 'scene/light.png', 'scene/mask.png', 'scene/wall.png'].map(load))).forEach((img, i) => upload(i < 3 ? i : 5, img));
   upload(4, labelCanvas(null));
 
@@ -121,13 +118,8 @@ export async function createRoom(canvas) {
   };
   return {
     render,
-    /** The user's picture for the wall frame (a canvas), or null for the painting in the render. */
-    setPicture(source) {
-      if (source) upload(6, source);
-      gl.uniform1f(u('uHasPicture'), source ? 1 : 0); render();
-    },
     /** Posters on the wall, and stickers in front of everything (two full-frame canvases). */
-    setDecor(wall, front) { uploadFlat(7, wall); uploadFlat(8, front); render(); },
+    setDecor(wall, front) { uploadFlat(6, wall); uploadFlat(7, front); render(); },
     resize(w, h, dpr) {
       canvas.width = Math.round(w * Math.min(dpr, 2)); canvas.height = Math.round(h * Math.min(dpr, 2));
       gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(uSize, canvas.width, canvas.height); render();

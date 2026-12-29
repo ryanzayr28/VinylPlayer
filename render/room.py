@@ -208,18 +208,6 @@ def cover_art():
     base += (rng.random((s, s, 1)) - .5) * .045
     return save_png('cover_art', base)
 
-def painting_art():
-    h, w = 600, 900; y, x = np.mgrid[0:h, 0:w]; y = y / h; x = x / w
-    n = fbm(h, w, 4); m = fbm(h, w, 7)
-    stops = [0, .35, .55, .68, 1]
-    cols = np.array([[.05, .06, .09], [.19, .11, .09], [.48, .22, .09], [.10, .06, .04], [.02, .015, .012]])
-    yy = np.clip(y + (n - .5) * .22, 0, 1)
-    img = np.stack([np.interp(yy, stops, cols[:, i]) for i in range(3)], -1)
-    ridge = y > .66 + (fbm(h, w, 3) - .5) * .25
-    img[ridge] *= .35
-    img *= .8 + .45 * m[..., None]
-    return save_png('painting_art', img)
-
 def magazine_art():
     """A cream printed cover: a photo block, a masthead bar and rows of 'type'."""
     h, w = 560, 900; img = np.zeros((h, w, 3)) + [.80, .75, .63]
@@ -232,7 +220,7 @@ def magazine_art():
             l = int(rng.integers(20, 90)); img[row:row + 9, x:min(x + l, 840)] = [.16, .13, .11]; x += l + 14
     return save_png('magazine_art', img)
 
-COVER, PAINT, MAG = cover_art(), painting_art(), magazine_art()
+COVER, MAG = cover_art(), magazine_art()
 
 def quad(name, corners, material):
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(c) for c in corners], [], [(0, 1, 2, 3)])
@@ -245,19 +233,9 @@ def quad(name, corners, material):
 box('wall', (16, .2, 10), (0, WALL_Y + .1, 1.5), M_WALL, bevel=0)
 box('table', (13, 3.2, .2), (0, WALL_Y - 1.62, -.1), M_TABLE, bevel=.018)
 
-# framed picture, with a warm strip light hidden behind it
-fc = on_wall(300, 40, WALL_Y - .15); fw, fh = 114 * 6.41 / F, 82 * 6.41 / F
-for sx, sz, ox, oz in [(fw, .075, 0, fh / 2 - .037), (fw, .075, 0, -fh / 2 + .037), (.075, fh - .15, -fw / 2 + .037, 0), (.075, fh - .15, fw / 2 - .037, 0)]:
-    box('frame', (sx, .1, sz), fc + Vector((ox, 0, oz)), M_WALNUT, bevel=.012)
-box('mat board', (fw - .14, .02, fh - .14), fc + Vector((0, .02, 0)), grainy('mat board', (.66, .57, .44), .85, 180, .2), bevel=0)
-pw, ph = fw / 2 - .15, fh / 2 - .135
-art_corners = [fc + Vector((sx * pw, .008, sz * ph)) for sx, sz in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
-M_PAINT = image_mat('painting', PAINT, .3, .5)
-quad('painting', art_corners, M_PAINT)
-
 # album sleeve on its ledge (the cover face is re-textured live by the app)
 size = 1.1; base = on_table(94, 250)
-tilt, yaw = math.radians(-5), math.radians(11)   # turned towards the camera
+tilt, yaw = math.radians(-5), math.radians(7)    # turned a little towards the camera
 from mathutils import Euler
 R = Euler((tilt, 0, yaw)).to_matrix()
 turn = Euler((0, 0, yaw))
@@ -546,9 +524,6 @@ def aim(o, target):
 lamp = light('POINT', BULB, (1.0, .46, .075), 50, shadow_soft_size=.075); lamp.visible_camera = False
 key = light('AREA', (-3.0, -3.4, 3.7), (1.0, .72, .50), 52, size=1.5); aim(key, (-.3, 0, .4))
 fill = light('AREA', (2.0, -5.0, 2.2), (.75, .62, .60), 9, size=4.0); aim(fill, (0, 0, .5))
-halo = light('AREA', fc + Vector((0, .075, 0)), (1.0, .34, .05), 16, shape='RECTANGLE', size=fw * .97, size_y=fh * .95)
-halo.rotation_euler = (math.radians(90), 0, 0)   # faces the wall, hidden behind the frame
-
 card_light = light('AREA', (-2.9, -2.6, 1.2), (1.0, .78, .6), 9, size=1.2); aim(card_light, (-1.3, -.1, .6))
 
 wash = light('AREA', (-2.8, -1.7, 3.1), (1.0, .70, .47), 15, size=1.3); aim(wash, (-1.35, .5, 1.6))
@@ -589,25 +564,25 @@ def render(name):
 render('plate.png')
 if DRAFT: sys.exit(0)
 
-# Pass 2: how much light falls on the surfaces the app draws on (cover, label, framed picture, wall), rendered white.
+# Pass 2: how much light falls on the surfaces the app draws on (cover, label, wall), rendered white.
 def whiten(m):
     nt, b = nodes(m)
     for l in list(b.inputs['Base Color'].links): nt.links.remove(l)
     b.inputs['Base Color'].default_value = (.8, .8, .8, 1); b.inputs['Coat Weight'].default_value = 0
     b.inputs['Roughness'].default_value = .8
-for m in (M_COVER, M_LABEL, M_PAINT, M_WALL): whiten(m)
+for m in (M_COVER, M_LABEL, M_WALL): whiten(m)
 label_quad = [Vector((rc.x + sx * R_LAB, rc.y + sy * R_LAB, top + .0017)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
 for o in LID: o.hide_render = True
 cy.samples = max(48, SAMPLES // 3)
 scene.view_settings.view_transform = 'Standard'; scene.view_settings.look = 'None'; scene.view_settings.exposure = 0
 render('light.png')
 
-# Pass 3: mattes. mask: red = visible cover, green = label, blue = framed picture. wall: white where bare wall shows.
+# Pass 3: mattes. mask: red = visible cover, green = label. wall: white where bare wall shows.
 def emit(col):
     m = bpy.data.materials.new('matte'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
     e = nt.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (*col, 1)
     o = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(e.outputs[0], o.inputs[0]); return m
-black, red, green, blue, white = (emit(c) for c in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)])
+black, red, green, white = (emit(c) for c in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 1)])
 slots = [(o, i, s.material) for o in scene.collection.objects if o.type in ('MESH', 'CURVE') for i, s in enumerate(o.material_slots)]
 def matte(name, colours):
     for o, i, m in slots: o.material_slots[i].material = colours.get(m, black)
@@ -618,7 +593,7 @@ for o in scene.collection.objects:
 cy.samples = 24; cy.use_denoising = False; cy.use_adaptive_sampling = False
 matte('wall.png', {M_WALL: white})          # the lamp shade stays in front of things stuck on the wall
 shade.hide_render = True
-matte('mask.png', {M_COVER: red, M_LABEL: green, M_PAINT: blue})
+matte('mask.png', {M_COVER: red, M_LABEL: green})
 
 def homography(dst):
     """Screen (reference px) -> texture uv, for a quad given bottom-left, bottom-right, top-right, top-left."""
@@ -631,5 +606,4 @@ def homography(dst):
 
 with open(os.path.join(OUT, 'layout.js'), 'w') as f:
     f.write('// Written by render/room.py\nexport default ' + json.dumps({
-        'cover': homography([px(p) for p in cover_corners]), 'label': homography([px(p) for p in label_quad]),
-        'picture': homography([px(p) for p in art_corners])}) + ';\n')
+        'cover': homography([px(p) for p in cover_corners]), 'label': homography([px(p) for p in label_quad])}) + ';\n')

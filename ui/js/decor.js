@@ -1,7 +1,6 @@
-// The user's own decorations: a picture in the wall frame, plus posters and stickers that can be dragged,
-// resized and rotated. Positions are fractions of the 16:9 scene. Stored in IndexedDB (images are too big
+// The user's own decorations: posters and stickers that can be dragged, resized and rotated. Positions are fractions of the 16:9 scene. Stored in IndexedDB (images are too big
 // for web storage). The pictures themselves are drawn by scene.js, so they are lit by the room.
-const W = 1920, H = 1080, FRAME_W = 909, FRAME_H = 600;   // frame canvas has the aspect of the framed picture
+const W = 1920, H = 1080;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const image = (src) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error('not an image')); i.src = src; });
@@ -37,12 +36,12 @@ async function readImage(file) {
 }
 
 export async function createDecor({ room, stage, onEdit }) {
-  let state = { picture: null, items: [] };
+  let state = { items: [] };
   try { state = { ...state, ...(await stored()) }; } catch { /* nothing saved, or storage unavailable */ }
   const images = new Map();
   const load = async (src) => { if (!images.has(src)) images.set(src, await image(src)); return images.get(src); };
 
-  const wall = canvas(W, H), top = canvas(W, H), frame = canvas(FRAME_W, FRAME_H);
+  const wall = canvas(W, H), top = canvas(W, H);
   const note = h('small');
   let saveTimer = 0;
   const save = () => {
@@ -63,17 +62,6 @@ export async function createDecor({ room, stage, onEdit }) {
     });
     room.setDecor(wall, top);
   }
-  async function drawPicture() {
-    const p = state.picture;
-    const img = p && await load(p.src).catch(() => null);
-    if (!img) { room.setPicture(null); return; }
-    const k = Math.max(FRAME_W / img.width, FRAME_H / img.height) * p.zoom;
-    const w = img.width * k, ht = img.height * k;
-    frame.getContext('2d').clearRect(0, 0, FRAME_W, FRAME_H);
-    frame.getContext('2d').drawImage(img, -(w - FRAME_W) * p.px, -(ht - FRAME_H) * p.py, w, ht);
-    room.setPicture(frame);
-  }
-
   // ---- editor over the scene ----
   const layer = h('div', { id: 'decor-layer', hidden: true });
   const tools = h('div', { id: 'decor-tools', hidden: true });
@@ -164,24 +152,11 @@ export async function createDecor({ room, stage, onEdit }) {
     state.items.push(item); selected = item.id;
     edit(true); changed();
   });
-  const framePicker = filePicker(({ src }) => { state.picture = { src, zoom: 1, px: .5, py: .5 }; save(); drawPicture(); frameControls(); });
-
-  const frameBox = h('div');
-  function frameControls() {
-    const p = state.picture;
-    const range = (label, key, min, max) => h('label', {}, label,
-      h('input', { type: 'range', min, max, step: .01, value: p[key], oninput: (e) => { p[key] = Number(e.target.value); save(); drawPicture(); } }));
-    frameBox.replaceChildren(...(p ? [range('Zoom', 'zoom', 1, 3), range('Crop sideways', 'px', 0, 1), range('Crop up/down', 'py', 0, 1)] : []));
-  }
-  frameControls();
   const section = h('div', {},
     h('h3', { textContent: 'My decorations' }),
-    h('div', { className: 'row' }, button('Picture for the frame', () => framePicker.click()),
-      button('Original painting', () => { state.picture = null; save(); drawPicture(); frameControls(); })),
-    frameBox,
     h('div', { className: 'row' }, button('Add poster or sticker', () => picker.click()), button('Edit posters and stickers', () => edit(true))),
     note);
 
-  await Promise.all([drawItems(), drawPicture()]);
+  await drawItems();
   return { section, edit, get editing() { return editing; } };
 }

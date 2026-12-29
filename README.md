@@ -3,7 +3,7 @@ Rust + Tauri 2, room path-traced in Blender (16:9), with the cover and record la
 
 Controls: move the mouse to show the buttons (settings, full screen, minimize, close). F11 or double-click toggles full screen, Esc leaves it, Ctrl+, opens settings, S changes the lyric style. Drag the picture to move the window.
 Settings: lighting, room colour (hue, saturation, contrast), lyrics, vinyl, sleeve, window and presets. The font is GlassLyrics' stack: SF Pro Display if installed on the PC (Apple does not allow bundling it), otherwise Inter.
-My decorations (in settings): your own picture in the wall frame, and posters or stickers you can drag, resize and rotate. They are lit by the room and saved on the PC.
+My decorations (in settings): posters or stickers you can drag, resize and rotate. They are lit by the room and saved on the PC.
 Not built: moving or swapping furniture and lamp (needs new renders), a Minimalist preset, start with Windows.
 
 Preview with sample lines and a spinning record (needs Python):  `python -m http.server -d ui`, then open http://localhost:8000/?demo
