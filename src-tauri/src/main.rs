@@ -185,6 +185,16 @@ fn snapshot(st: State<'_, App>) -> Snapshot {
     Snapshot { artwork: st.artwork.lock().unwrap().clone(), lyrics: st.lyrics.lock().unwrap().clone() }
 }
 
+/// The lyric font, weight and style chosen in GlassLyrics, if it is installed on this PC (read only).
+#[tauri::command]
+fn glasslyrics_look(app: AppHandle) -> Option<serde_json::Value> {
+    let path = app.path().data_dir().ok()?.join("dev.ryanzayr28.glasslyrics").join("settings.json");
+    let all: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let a = all.get("appearance")?;
+    let weight = a.pointer("/modes/lyrics/font_weight").or_else(|| a.get("font_weight"));
+    Some(serde_json::json!({ "font_family": a.get("font_family"), "font_weight": weight, "lyric_style": a.get("lyric_style") }))
+}
+
 #[tauri::command]
 fn choose_lyrics(app: AppHandle, index: usize) {
     let st = app.state::<App>();
@@ -204,6 +214,8 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
+        // Remembers window size and position between starts.
+        .plugin(tauri_plugin_window_state::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -226,7 +238,7 @@ fn main() {
             sys.set_enabled(true); // only after the state exists, so the first song is not missed
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![player_state, snapshot, choose_lyrics])
+        .invoke_handler(tauri::generate_handler![player_state, snapshot, choose_lyrics, glasslyrics_look])
         .run(tauri::generate_context!())
         .expect("error while running VinylPlayer");
 }

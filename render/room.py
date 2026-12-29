@@ -13,6 +13,8 @@ WIDTH, SAMPLES, DRAFT = opt('--width', 1800), opt('--samples', 220), '--draft' i
 random.seed(4); rng = np.random.default_rng(4)
 
 F, HOR, H, CAM_Y, WALL_Y = 600.0, -80.0, 2.77, -6.0, 0.5
+VIEW_W = 1600 / 3   # 16:9 frame in reference pixels (300 high); the original 450 wide crop sits in the middle
+PAD = (VIEW_W - 450) / 2
 
 def on_table(u, v, z=0.0):
     d = F * (H - z) / (v - HOR)
@@ -402,8 +404,8 @@ world = bpy.data.worlds.new('w'); scene.world = world; world.use_nodes = True
 bg = world.node_tree.nodes['Background']; bg.inputs['Color'].default_value = (.16, .085, .05, 1); bg.inputs['Strength'].default_value = .5
 
 # ---------------------------------------------------------------- camera and render
-cam = bpy.data.cameras.new('cam'); cam.lens = F * 36 / 450; cam.sensor_width = 36; cam.sensor_fit = 'HORIZONTAL'
-cam.shift_y = -(150 - HOR) / 450
+cam = bpy.data.cameras.new('cam'); cam.lens = F * 36 / VIEW_W; cam.sensor_width = 36; cam.sensor_fit = 'HORIZONTAL'
+cam.shift_y = -(150 - HOR) / VIEW_W
 cam.dof.use_dof = True; cam.dof.focus_distance = rc.y - CAM_Y; cam.dof.aperture_fstop = .55
 co = link(bpy.data.objects.new('cam', cam)); co.location = (0, CAM_Y, H); co.rotation_euler = (math.radians(90), 0, 0); scene.camera = co
 
@@ -412,7 +414,7 @@ cy = scene.cycles
 cy.device = 'CPU'; cy.samples = SAMPLES; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .02
 cy.use_denoising = True; cy.denoiser = 'OPENIMAGEDENOISE'; cy.max_bounces = 10; cy.transmission_bounces = 12
 cy.sample_clamp_indirect = 6; cy.filter_width = 1.3
-scene.render.resolution_x, scene.render.resolution_y = WIDTH, WIDTH * 2 // 3
+scene.render.resolution_x, scene.render.resolution_y = WIDTH, WIDTH * 9 // 16
 scene.render.image_settings.file_format = 'PNG'
 scene.view_settings.view_transform = 'AgX'
 scene.view_settings.look = 'AgX - Medium High Contrast'
@@ -421,7 +423,7 @@ bpy.context.view_layer.update()
 
 def px(p):
     c = world_to_camera_view(scene, co, p)
-    return [c.x * 450, (1 - c.y) * 300]
+    return [c.x * VIEW_W - PAD, (1 - c.y) * 300]
 
 def render(name):
     scene.render.filepath = os.path.join(OUT, name); bpy.ops.render.render(write_still=True)
@@ -439,7 +441,7 @@ whiten(M_COVER); whiten(M_LABEL)
 label_quad = [Vector((rc.x + sx * R_LAB, rc.y + sy * R_LAB, top + .0017)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
 pts = [px(p) for p in cover_corners + label_quad]
 r = scene.render; r.use_border = True; r.use_crop_to_border = False
-r.border_min_x = max(0, min(p[0] for p in pts) / 450 - .01); r.border_max_x = min(1, max(p[0] for p in pts) / 450 + .01)
+r.border_min_x = max(0, (min(p[0] for p in pts) + PAD) / VIEW_W - .01); r.border_max_x = min(1, (max(p[0] for p in pts) + PAD) / VIEW_W + .01)
 r.border_min_y = max(0, 1 - max(p[1] for p in pts) / 300 - .01); r.border_max_y = min(1, 1 - min(p[1] for p in pts) / 300 + .01)
 scene.view_settings.view_transform = 'Standard'; scene.view_settings.look = 'None'; scene.view_settings.exposure = 0
 render('light.png')
