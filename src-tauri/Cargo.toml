@@ -11,7 +11,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 # Reused from GlassLyrics, pinned so an update there cannot break this app by surprise.
 glasslyrics-core = { git = "https://github.com/ryanzayr28/GlassLyrics", rev = "51c8b04229b20a4d6ead35bbeea1b02180b171e6" }
-glasslyrics-sysmedia = { git = "https://github.com/ryanzayr28/GlassLyrics", rev = "51c8b04229b20a4d6ead35bbeea1b02180b171e6" }
+glasslyrics-sysmedia = { path = "../crates/sysmedia" }
+
+serde = { version = "1", features = ["derive"] }
+base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
-glasslyrics-sysmedia = { git = "https://github.com/ryanzayr28/GlassLyrics", rev = "51c8b04229b20a4d6ead35bbeea1b02180b171e6", features = ["winrt"] }
+glasslyrics-sysmedia = { path = "../crates/sysmedia", features = ["winrt"] }

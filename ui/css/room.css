@@ -10,3 +10,4 @@ html,body{margin:0;height:100%;background:#0b0604;overflow:hidden}
 #lyrics .lv-line{padding:.06em 0;text-shadow:none}
 #lyrics .lv-line.past{opacity:.12}
 #lyrics .lv-msg{padding:0}
+#lyrics .pick{display:block;margin:.15em 0;padding:0;border:0;background:none;font:inherit;font-size:.5em;color:var(--active);text-align:left;text-decoration:underline;cursor:pointer}

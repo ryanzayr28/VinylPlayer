@@ -1297,7 +1297,6 @@ dependencies = [
 [[package]]
 name = "glasslyrics-sysmedia"
 version = "0.1.0"
-source = "git+https://github.com/ryanzayr28/GlassLyrics?rev=51c8b04229b20a4d6ead35bbeea1b02180b171e6#51c8b04229b20a4d6ead35bbeea1b02180b171e6"
 dependencies = [
  "windows",
 ]
@@ -4026,8 +4025,10 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vinylplayer"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "glasslyrics-core",
  "glasslyrics-sysmedia",
+ "serde",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
