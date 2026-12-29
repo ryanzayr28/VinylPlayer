@@ -11,6 +11,6 @@ Run the app (needs Rust, Node, VS Build Tools):  `npm install`, then `npm run ta
 Installer without local tools: open the Actions tab, pick the latest run, download the VinylPlayer-windows-installer artifact.
 
 Re-render the room after editing it (needs `pip install bpy numpy pillow`, Python 3.13):
-`python render/room.py out --width 1920 --samples 160`, then `python render/post.py out/plate.png ui/scene/plate.jpg` and copy light.png, mask.png, wall.png, layout.js to ui/scene.
+`python render/room.py out --width 1920 --samples 160`, then `python render/post.py out/plate.png ui/scene/plate.jpg` and run post.py on noglass.png too (to ui/scene/noglass.jpg), and copy light.png, mask.png, wall.png, layout.js to ui/scene.
 
 Inter is OFL (ui/fonts).

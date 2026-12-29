@@ -561,8 +561,61 @@ def px(p):
 def render(name):
     scene.render.filepath = os.path.join(OUT, name); bpy.ops.render.render(write_still=True)
 
-render('plate.png')
+GLASS_ONLY = '--glass-only' in args           # redo just the lid layer, reusing OUT/plate.png and OUT/wall.png
+if not GLASS_ONLY: render('plate.png')
 if DRAFT: sys.exit(0)
+
+# The lid on its own, so the app can lay it back over pictures stuck on the wall behind it:
+# noglass.png is the same view without the lid, and the green channel of wall.png marks where the lid is.
+from PIL import Image
+
+def emit(col):
+    m = bpy.data.materials.new('matte'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
+    e = nt.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (*col, 1)
+    o = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(e.outputs[0], o.inputs[0]); return m
+
+def noglass():
+    pts = [px(o.matrix_world @ Vector(c)) for o in LID for c in o.bound_box]
+    x0, x1 = (min(p[0] for p in pts) + PAD) / VIEW_W - .01, (max(p[0] for p in pts) + PAD) / VIEW_W + .01
+    y0, y1 = min(p[1] for p in pts) / 300 - .01, max(p[1] for p in pts) / 300 + .01     # from the top
+    r = scene.render; r.use_border = True; r.use_crop_to_border = False
+    r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = x0, x1, 1 - y1, 1 - y0
+    for o in LID: o.hide_render = True
+    render('noglass.png')
+    for o in LID: o.hide_render = False
+    r.use_border = False
+    full = Image.open(os.path.join(OUT, 'plate.png')).convert('RGB'); w, h = full.size
+    box_ = (int(x0 * w) + 2, int(y0 * h) + 2, int(x1 * w) - 2, int(y1 * h) - 2)
+    full.paste(Image.open(os.path.join(OUT, 'noglass.png')).convert('RGB').crop(box_), box_[:2])
+    full.save(os.path.join(OUT, 'noglass.png'))
+
+def lid_matte():
+    black, white = emit((0, 0, 0)), emit((1, 1, 1))
+    keep = [(o, i, s.material) for o in scene.collection.objects if o.type in ('MESH', 'CURVE') for i, s in enumerate(o.material_slots)]
+    for o, i, m in keep: o.material_slots[i].material = white if m == M_ACRYLIC else black
+    lights = [o for o in scene.collection.objects if o.type == 'LIGHT']
+    for o in lights: o.hide_render = True
+    bg_ = world.node_tree.nodes['Background'].inputs['Strength']; was = bg_.default_value; bg_.default_value = 0
+    view = (scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
+    scene.view_settings.view_transform = 'Standard'; scene.view_settings.look = 'None'; scene.view_settings.exposure = 0
+    samples = (cy.samples, cy.use_denoising, cy.use_adaptive_sampling)
+    cy.samples = 24; cy.use_denoising = False; cy.use_adaptive_sampling = False
+    render('lid.png')
+    for o, i, m in keep: o.material_slots[i].material = m
+    for o in lights: o.hide_render = False
+    bg_.default_value = was
+    scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure = view
+    cy.samples, cy.use_denoising, cy.use_adaptive_sampling = samples
+
+def add_lid_to_wall_matte():
+    path = os.path.join(OUT, 'wall.png')
+    wall = Image.open(path).convert('RGB').getchannel('R')
+    lid = Image.open(os.path.join(OUT, 'lid.png')).convert('RGB').getchannel('R')
+    Image.merge('RGB', (wall, lid, wall)).save(path)
+
+noglass(); lid_matte()
+if GLASS_ONLY:
+    add_lid_to_wall_matte(); sys.exit(0)
 
 # Pass 2: how much light falls on the surfaces the app draws on (cover, label, wall), rendered white.
 def whiten(m):
@@ -578,10 +631,6 @@ scene.view_settings.view_transform = 'Standard'; scene.view_settings.look = 'Non
 render('light.png')
 
 # Pass 3: mattes. mask: red = visible cover, green = label. wall: white where bare wall shows.
-def emit(col):
-    m = bpy.data.materials.new('matte'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
-    e = nt.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (*col, 1)
-    o = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(e.outputs[0], o.inputs[0]); return m
 black, red, green, white = (emit(c) for c in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 1)])
 slots = [(o, i, s.material) for o in scene.collection.objects if o.type in ('MESH', 'CURVE') for i, s in enumerate(o.material_slots)]
 def matte(name, colours):
@@ -594,6 +643,7 @@ cy.samples = 24; cy.use_denoising = False; cy.use_adaptive_sampling = False
 matte('wall.png', {M_WALL: white})          # the lamp shade stays in front of things stuck on the wall
 shade.hide_render = True
 matte('mask.png', {M_COVER: red, M_LABEL: green})
+add_lid_to_wall_matte()
 
 def homography(dst):
     """Screen (reference px) -> texture uv, for a quad given bottom-left, bottom-right, top-right, top-left."""

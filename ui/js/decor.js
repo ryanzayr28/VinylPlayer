@@ -1,6 +1,8 @@
 // The user's own decorations: posters and stickers that can be dragged, resized and rotated. Positions are fractions of the 16:9 scene. Stored in IndexedDB (images are too big
 // for web storage). The pictures themselves are drawn by scene.js, so they are lit by the room.
 const W = 1920, H = 1080;
+const LAMP = { x: .85, y: .4 };          // shadows fall away from the lamp
+const SHADOW = .7;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const image = (src) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error('not an image')); i.src = src; });
@@ -38,6 +40,7 @@ async function readImage(file) {
 export async function createDecor({ room, stage, onEdit }) {
   let state = { items: [] };
   try { state = { ...state, ...(await stored()) }; } catch { /* nothing saved, or storage unavailable */ }
+  state.items.forEach((i) => { i.shadow ??= SHADOW; });   // pictures added before shadows existed
   const images = new Map();
   const load = async (src) => { if (!images.has(src)) images.set(src, await image(src)); return images.get(src); };
 
@@ -58,6 +61,11 @@ export async function createDecor({ room, stage, onEdit }) {
       if (!loaded[n]) return;
       const x = ctx[i.front ? 'front' : 'wall'], w = i.w * W, ht = w / i.aspect;
       x.save(); x.translate(i.x * W, i.y * H); x.rotate((i.rot * Math.PI) / 180); x.globalAlpha = i.opacity;
+      // Canvas shadows ignore the rotation and follow the picture's outline, so cut-out stickers cast their own shape.
+      const dx = i.x - LAMP.x, dy = ((i.y - LAMP.y) * H) / W, len = Math.hypot(dx, dy) || 1;
+      const shade = i.shadow ?? SHADOW, reach = 8 + w * .02;
+      x.shadowColor = `rgba(8, 3, 0, ${.9 * shade})`; x.shadowBlur = reach * 1.4;
+      x.shadowOffsetX = (dx / len) * reach; x.shadowOffsetY = (dy / len) * reach + reach * .5;
       x.drawImage(loaded[n], -w / 2, -ht / 2, w, ht); x.restore();
     });
     room.setDecor(wall, top);
@@ -95,7 +103,7 @@ export async function createDecor({ room, stage, onEdit }) {
       h('input', { type: 'range', min, max, step, value: i[key], oninput: (e) => { i[key] = Number(e.target.value); changed(); } }));
     tools.replaceChildren(
       ...(i ? [
-        range('Size', 'w', .02, .8, .005), range('Rotate', 'rot', -180, 180, 1), range('Opacity', 'opacity', .1, 1, .02),
+        range('Size', 'w', .02, .8, .005), range('Rotate', 'rot', -180, 180, 1), range('Opacity', 'opacity', .1, 1, .02), range('Shadow', 'shadow', 0, 1, .05),
         button(i.front ? 'In front of objects' : 'On the wall', () => { i.front = !i.front; changed(); toolbar(); }),
         button('Bring to top', () => { state.items = [...state.items.filter((x) => x !== i), i]; boxes(); changed(); }),
         button('Delete', remove),
@@ -148,7 +156,7 @@ export async function createDecor({ room, stage, onEdit }) {
     return i;
   };
   const picker = filePicker(({ src, aspect }) => {
-    const item = { id: crypto.randomUUID(), src, aspect, x: .34, y: .3, w: Math.min(.14, .25 * aspect), rot: 0, opacity: 1, front: false };
+    const item = { id: crypto.randomUUID(), src, aspect, x: .34, y: .3, w: Math.min(.14, .25 * aspect), rot: 0, opacity: 1, shadow: SHADOW, front: false };
     state.items.push(item); selected = item.id;
     edit(true); changed();
   });

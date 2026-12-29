@@ -10,7 +10,7 @@ const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop;
+uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass;
 uniform mat3 uCoverH, uLabelH;
 uniform vec2 uSize;
 uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain, uHue, uSaturation, uContrast;
@@ -38,7 +38,12 @@ void main(){
   // Soft roll-off so paper next to the lamp does not burn out.
   vec3 paper = lin(poster.rgb) * light;
   paper = mix(paper, .5 + .42 * (1. - exp(-(paper - .5) / .42)), step(.5, paper));
-  c = mix(c, pow(clamp(paper, 0., 1.), vec3(1. / 2.2)), poster.a * texture(uWall, st).r);
+  paper = pow(clamp(paper, 0., 1.), vec3(1. / 2.2));
+  // Where the open lid is, the picture is behind it: a faint veil, then the lid's own edges and reflections on top.
+  vec2 wall = texture(uWall, st).rg;   // bare wall, lid
+  vec3 glass = recolour(texture(uPlate, st).rgb) - recolour(texture(uNoGlass, st).rgb);
+  paper = mix(paper, clamp(paper * .93 + recolour(vec3(.05, .042, .032)) + glass * 1.6, 0., 1.), wall.g);
+  c = mix(c, paper, poster.a * wall.r);
   vec2 cu = map(uCoverH, ref);
   vec3 cover = lin(texture(uCover, cu).rgb) * light * uCoverGain + .004;
   c = mix(c, pow(clamp(cover, 0., 1.), vec3(1. / 2.2)), m.r * uHasCover);
@@ -82,7 +87,7 @@ export async function createRoom(canvas) {
   gl.linkProgram(prog); gl.useProgram(prog);
   const u = (n) => gl.getUniformLocation(prog, n);
 
-  const textures = [0, 1, 2, 3, 4, 5, 6, 7].map((unit) => {
+  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((unit) => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -96,10 +101,10 @@ export async function createRoom(canvas) {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   };
-  ['uPlate', 'uLight', 'uMask', 'uCover', 'uLabel', 'uWall', 'uDecorWall', 'uDecorTop'].forEach((n, i) => gl.uniform1i(u(n), i));
+  ['uPlate', 'uLight', 'uMask', 'uCover', 'uLabel', 'uWall', 'uDecorWall', 'uDecorTop', 'uNoGlass'].forEach((n, i) => gl.uniform1i(u(n), i));
   gl.uniformMatrix3fv(u('uCoverH'), false, layout.cover);
   gl.uniformMatrix3fv(u('uLabelH'), false, layout.label);
-  (await Promise.all(['scene/plate.jpg', 'scene/light.png', 'scene/mask.png', 'scene/wall.png'].map(load))).forEach((img, i) => upload(i < 3 ? i : 5, img));
+  (await Promise.all(['scene/plate.jpg', 'scene/light.png', 'scene/mask.png', 'scene/wall.png', 'scene/noglass.jpg'].map(load))).forEach((img, i) => upload([0, 1, 2, 5, 8][i], img));
   upload(4, labelCanvas(null));
 
   let angle = 0, rpm = 100 / 3, cover = null, look = { labelFromCover: true, labelColor: '#4a6b45', showCover: true };
