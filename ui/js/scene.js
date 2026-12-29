@@ -2,7 +2,9 @@
 // the Spotify cover on the sleeve and the turning record label, lit with light captured by the same render.
 import layout from '../scene/layout.js';
 
-export const REF_W = 450, REF_H = 300;
+// The render is 16:9. Coordinates stay in the original 450x300 layout, with PAD extra on each side.
+export const REF_W = 1600 / 3, REF_H = 300;
+const PAD = (REF_W - 450) / 2;
 
 const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
@@ -11,34 +13,39 @@ precision highp float;
 uniform sampler2D uPlate, uLight, uMask, uCover, uLabel;
 uniform mat3 uCoverH, uLabelH;
 uniform vec2 uSize;
-uniform float uAngle, uHasCover;
+uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain;
+uniform vec2 uView;   // REF_W, PAD
 out vec4 color;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 vec2 map(mat3 h, vec2 p){ vec3 q = h * vec3(p, 1.); return q.xy / q.z; }
 void main(){
   vec2 st = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;   // 0..1, y down
-  vec2 ref = st * vec2(450., 300.);
+  vec2 ref = st * vec2(uView.x, 300.) - vec2(uView.y, 0.);
   vec3 c = texture(uPlate, st).rgb;
   vec2 m = texture(uMask, st).rg;
   vec3 light = lin(texture(uLight, st).rgb) / .8;
   vec2 cu = map(uCoverH, ref);
-  vec3 cover = lin(texture(uCover, cu).rgb) * light + .004;
+  vec3 cover = lin(texture(uCover, cu).rgb) * light * uCoverGain + .004;
   c = mix(c, pow(clamp(cover, 0., 1.), vec3(1. / 2.2)), m.r * uHasCover);
   vec2 lu = map(uLabelH, ref) - .5;
   float s = sin(uAngle), k = cos(uAngle);
   vec3 lab = lin(texture(uLabel, mat2(k, -s, s, k) * lu + .5).rgb) * light;
   c = mix(c, pow(clamp(lab, 0., 1.), vec3(1. / 2.2)), m.g);
+  // Live grading (Lighting settings).
+  c *= uExposure;
+  c *= vec3(1. + .10 * uWarmth, 1., 1. - .18 * uWarmth);
+  c *= 1. - uVignette * smoothstep(.35, 1.1, length((st - .5) * vec2(1.5, 1.35)));
   color = vec4(c, 1.);
 }`;
 
 const load = (src) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error(`cannot load ${src}`)); i.src = src; });
 
-function labelCanvas(cover) {
+function labelCanvas(cover, color) {
   const c = document.createElement('canvas'); c.width = c.height = 512;
   const x = c.getContext('2d');
   if (cover) x.drawImage(cover, 0, 0, 512, 512);
   else {
-    x.fillStyle = '#4a6b45'; x.fillRect(0, 0, 512, 512);
+    x.fillStyle = color || '#4a6b45'; x.fillRect(0, 0, 512, 512);
     x.fillStyle = '#eadfc0'; x.textAlign = 'center'; x.font = '600 58px Georgia, serif';
     x.fillText('VinylPlayer', 256, 150); x.font = '40px Georgia, serif'; x.fillText('SIDE A  ·  33⅓', 256, 400);
   }
@@ -77,22 +84,35 @@ export async function createRoom(canvas) {
   (await Promise.all(['scene/plate.jpg', 'scene/light.png', 'scene/mask.png'].map(load))).forEach((img, i) => upload(i, img));
   upload(4, labelCanvas(null));
 
-  let angle = 0;
+  let angle = 0, rpm = 100 / 3, cover = null, look = { labelFromCover: true, labelColor: '#4a6b45', showCover: true };
   const uAngle = u('uAngle'), uSize = u('uSize'), uHasCover = u('uHasCover');
+  gl.uniform2f(u('uView'), REF_W, PAD);
   const render = () => { gl.uniform1f(uAngle, angle); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  const surfaces = () => {
+    upload(4, labelCanvas(look.labelFromCover ? cover : null, look.labelColor));
+    gl.uniform1f(uHasCover, cover && look.showCover ? 1 : 0);
+  };
   return {
     render,
     resize(w, h, dpr) {
       canvas.width = Math.round(w * Math.min(dpr, 2)); canvas.height = Math.round(h * Math.min(dpr, 2));
       gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(uSize, canvas.width, canvas.height); render();
     },
-    spin(dt) { angle = (angle + dt * (100 / 3 / 60) * Math.PI * 2) % (Math.PI * 2); },
+    spin(dt) { angle = (angle + dt * (rpm / 60) * Math.PI * 2) % (Math.PI * 2); },
+    /** Live settings: lighting grade, record speed, label and cover. */
+    apply(s) {
+      gl.uniform1f(u('uExposure'), s.brightness); gl.uniform1f(u('uWarmth'), s.warmth);
+      gl.uniform1f(u('uVignette'), s.vignette); gl.uniform1f(u('uCoverGain'), s.coverBrightness);
+      rpm = s.rpm;
+      look = { labelFromCover: s.labelFromCover, labelColor: s.labelColor, showCover: s.showCover };
+      surfaces(); render();
+    },
     /** New cover for the sleeve and the record label; null restores the plain room. */
     async setCover(url) {
       const img = url ? await load(url).catch(() => null) : null;
+      cover = img;
       if (img) upload(3, img);
-      upload(4, labelCanvas(img));
-      gl.uniform1f(uHasCover, img ? 1 : 0); render();
+      surfaces(); render();
     },
   };
 }

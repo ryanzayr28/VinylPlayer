@@ -1,13 +1,34 @@
 html,body{margin:0;height:100%;background:#0b0604;overflow:hidden}
+body.idle{cursor:none}
+/* The scene always covers the window: no black bars. Other ratios crop the edges slightly. */
 #stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 #room{display:block;width:100%;height:100%}
-/* Wall lyrics: same renderer and font stack as GlassLyrics, inked onto the wall (no panel). Positions are % of the scene. */
-#lyrics{position:absolute;left:5%;top:7%;width:47%;height:26.5%;mix-blend-mode:multiply;
-  --font:"SF Pro Display","Inter Variable",Inter,"Segoe UI",system-ui,sans-serif;
-  --fw:550;--lh:1.18;--align:left;--text:#3a1d0c;--active:#180a03;--accent:#ffb066;--dim:.38;--dblur:0px;--hl:0;
-  letter-spacing:-.018em;
-  -webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
-#lyrics .lv-line{padding:.06em 0;text-shadow:none}
-#lyrics .lv-line.past{opacity:.12}
+/* Wall lyrics: GlassLyrics' renderer and font, inked onto the wall (no panel). Values come from Settings. */
+#lyrics{position:absolute;mix-blend-mode:multiply;--accent:#ffb066;--dblur:0px;--hl:0;--dim:.38;--jc:flex-start;
+  -webkit-mask-image:linear-gradient(transparent,#000 16%,#000 76%,transparent);mask-image:linear-gradient(transparent,#000 16%,#000 76%,transparent)}
+#lyrics .lv-line{padding:.06em 0;text-shadow:none;opacity:var(--next)}
+#lyrics .lv-line.past{opacity:var(--prev)}
+#lyrics .lv-line.active{opacity:var(--cur)}
 #lyrics .lv-msg{padding:0}
 #lyrics .pick{display:block;margin:.15em 0;padding:0;border:0;background:none;font:inherit;font-size:.5em;color:var(--active);text-align:left;text-decoration:underline;cursor:pointer}
+
+/* discreet controls, shown while the mouse moves */
+#bar{position:fixed;top:10px;right:10px;display:flex;gap:6px;transition:opacity .35s}
+body.idle #bar{opacity:0;pointer-events:none}
+#bar button{width:32px;height:32px;border:1px solid #ffffff22;border-radius:50%;background:#1b100ab0;color:#f1ddc4;cursor:pointer;font-size:15px}
+#bar button:hover{background:#3a2314}
+
+#panel{position:fixed;top:0;right:0;bottom:0;width:min(330px,92vw);box-sizing:border-box;overflow-y:auto;padding:16px 18px 40px;
+  background:#1a0f09ee;color:#f1ddc4;font:13px "SF Pro Text","SF Pro Display","Inter Variable","Segoe UI",sans-serif;border-left:1px solid #ffffff1a}
+#panel[hidden]{display:none}
+#panel header{display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:600}
+#panel h3{margin:20px 0 6px;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:#d99a5e}
+#panel label{display:grid;grid-template-columns:120px 1fr;align-items:center;gap:8px;min-height:30px}
+#panel input[type=range]{width:100%;accent-color:#d98a45}
+#panel input[type=checkbox]{justify-self:start;accent-color:#d98a45}
+#panel input[type=color]{width:44px;height:24px;border:0;background:none;padding:0}
+#panel select,#panel input[type=text]{min-width:0;width:100%;box-sizing:border-box;background:#2a1a10;color:inherit;border:1px solid #ffffff22;border-radius:6px;padding:5px}
+#panel button{background:#2f1d11;color:inherit;border:1px solid #ffffff2a;border-radius:7px;padding:6px 10px;cursor:pointer}
+#panel button:hover{background:#4a2d18}
+#panel .row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#panel small{display:block;opacity:.65;line-height:1.45;margin-top:4px}
