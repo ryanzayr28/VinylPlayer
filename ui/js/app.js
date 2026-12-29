@@ -1,5 +1,6 @@
 // The room fills the window, follows Spotify, and is adjusted from the settings panel.
 import { createRoom, REF_W, REF_H } from './scene.js';
+import { createDecor } from './decor.js';
 import { settings, onChange, update, hasSaved, fromGlassLyrics, buildPanel, safeFont, DEFAULT_FONT, STYLES } from './settings.js';
 
 const stage = document.getElementById('stage');
@@ -7,7 +8,7 @@ const lyricsEl = document.getElementById('lyrics');
 const panel = document.getElementById('panel');
 const tauri = window.__TAURI__;
 const room = await createRoom(document.getElementById('room'));
-let view = null, styleLyrics = () => {};
+let view = null, styleLyrics = () => {}, decor = null;
 
 /** Cover the whole window (no black bars) and keep the lyrics inside the visible part. */
 function fit() {
@@ -16,7 +17,7 @@ function fit() {
   stage.style.width = `${w}px`; stage.style.height = `${h}px`;
   const cutX = (w - innerWidth) / 2, cutY = (h - innerHeight) / 2;
   const px = (pct, of) => (pct / 100) * of;
-  lyricsEl.style.left = `${Math.max(cutX + 8, px(12 + settings.x, w))}px`;
+  lyricsEl.style.left = `${Math.max(cutX + 8, px(14 + settings.x, w))}px`;
   lyricsEl.style.top = `${Math.max(cutY + 8, px(7 + settings.y, h))}px`;
   lyricsEl.style.width = `${px(settings.width, w)}px`;
   lyricsEl.style.height = `${px(settings.height, h)}px`;
@@ -68,17 +69,17 @@ const togglePanel = (open = panel.hidden) => { panel.hidden = !open; wake(); };
 let idle = 0;
 function wake() {
   document.body.classList.remove('idle'); clearTimeout(idle);
-  idle = setTimeout(() => { if (panel.hidden) document.body.classList.add('idle'); }, 2500);
+  idle = setTimeout(() => { if (panel.hidden && !decor?.editing) document.body.classList.add('idle'); }, 2500);
 }
 addEventListener('mousemove', wake);
 document.getElementById('b-settings').onclick = () => togglePanel();
 document.getElementById('b-full').onclick = toggleFull;
 document.getElementById('b-min').onclick = () => win?.minimize();
 document.getElementById('b-close').onclick = () => win?.close();
-stage.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleFull(); });
+stage.addEventListener('dblclick', (e) => { if (!decor?.editing && !e.target.closest('button')) toggleFull(); });
 // With no title bar, dragging the picture moves the window.
 let press = null;
-stage.addEventListener('mousedown', (e) => { press = e.button === 0 && !e.target.closest('button') ? [e.screenX, e.screenY] : null; });
+stage.addEventListener('mousedown', (e) => { press = e.button === 0 && !decor?.editing && !e.target.closest('button') ? [e.screenX, e.screenY] : null; });
 addEventListener('mouseup', () => { press = null; });
 stage.addEventListener('mousemove', (e) => {
   if (press && !settings.fullscreen && Math.hypot(e.screenX - press[0], e.screenY - press[1]) > 4) { press = null; win?.startDragging(); }
@@ -86,7 +87,7 @@ stage.addEventListener('mousemove', (e) => {
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input[type=text]')) return;
   if (e.key === 'F11') { e.preventDefault(); toggleFull(); }
-  else if (e.key === 'Escape') { if (!panel.hidden) togglePanel(false); else if (settings.fullscreen) toggleFull(); }
+  else if (e.key === 'Escape') { if (decor?.editing) decor.edit(false); else if (!panel.hidden) togglePanel(false); else if (settings.fullscreen) toggleFull(); }
   else if (e.key === ',' && e.ctrlKey) togglePanel();
   else if (e.key.toLowerCase() === 's' && !e.ctrlKey) {
     const all = Object.keys(STYLES);
@@ -95,7 +96,9 @@ addEventListener('keydown', (e) => {
 });
 
 const importGlass = async () => (tauri ? fromGlassLyrics(await tauri.core.invoke('glasslyrics_look').catch(() => null)) : false);
-buildPanel(panel, { importGlass, close: () => togglePanel(false) });
+// Editing decorations needs the whole scene, so the settings panel closes while it is on.
+decor = await createDecor({ room, stage, onEdit: (on) => { if (on) panel.hidden = true; wake(); } });
+buildPanel(panel, { importGlass, close: () => togglePanel(false), extra: decor.section });
 addEventListener('resize', fit);
 onChange((_, patch) => { apply(); applyWindow(patch); });
 apply();

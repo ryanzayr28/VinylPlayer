@@ -6,7 +6,7 @@ export const STYLES = { rise_word: 'Rise & word glow', rise_glow: 'Rise & glow',
 export const DEFAULTS = {
   brightness: 1, warmth: 0, vignette: .15, hue: 0, saturation: 1, contrast: 1,
   font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#180a03', otherColor: '#3a1d0c', prevOpacity: .12, nextOpacity: .4, activeOpacity: 1,
-  letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 40, height: 26.5,
+  letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 38, height: 26.5,
   style: 'rise_word', wordByWord: true, estimateWords: false,
   rpm: 33.3, labelFromCover: true, labelColor: '#4a6b45', showCover: true, coverBrightness: 1,
   fullscreen: false, onTop: false, titleBar: false,
@@ -66,7 +66,7 @@ const CONTROLS = [
   ['Window', [['fullscreen', 'Full screen', 'check'], ['onTop', 'Always on top', 'check'], ['titleBar', 'Windows title bar', 'check']]],
 ];
 
-export function buildPanel(panel, { importGlass, close }) {
+export function buildPanel(panel, { importGlass, close, extra }) {
   const h = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const button = (text, onclick) => h('button', { type: 'button', textContent: text, onclick });
   const inputs = {};
@@ -118,6 +118,7 @@ export function buildPanel(panel, { importGlass, close }) {
       button('Duplicate', () => { const from = presets.value; store(`${from} copy`, isMine() ? userPresets()[from] : { ...DEFAULTS, ...BUILT_IN[from] }); }),
       button('Delete', () => { if (isMine()) store(null, null, presets.value); else note.textContent = 'Built-in presets cannot be deleted.'; })),
     note,
+    extra,
     ...CONTROLS.flatMap(([title, rows]) => [h('h3', { textContent: title }), ...rows.map(([key, label, a, b, c]) => {
       let input;
       if (a === 'check') input = h('input', { type: 'checkbox', onchange: (e) => update({ [key]: e.target.checked }) });
@@ -132,7 +133,7 @@ export function buildPanel(panel, { importGlass, close }) {
       button('Reset to defaults', () => update({ ...DEFAULTS }))),
   );
   const note2 = h('small');
-  panel.append(note2, h('small', { textContent: 'The room is a rendered picture, so furniture, lamp and table cannot be moved or swapped here.' }));
+  panel.append(note2, h('small', { textContent: 'The room is a rendered picture, so the furniture, lamp, plant and guitar cannot be moved here. Presets do not include your decorations.' }));
   refresh();
   onChange(refresh);
 }

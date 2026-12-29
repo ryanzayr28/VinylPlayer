@@ -251,7 +251,9 @@ for sx, sz, ox, oz in [(fw, .075, 0, fh / 2 - .037), (fw, .075, 0, -fh / 2 + .03
     box('frame', (sx, .1, sz), fc + Vector((ox, 0, oz)), M_WALNUT, bevel=.012)
 box('mat board', (fw - .14, .02, fh - .14), fc + Vector((0, .02, 0)), grainy('mat board', (.66, .57, .44), .85, 180, .2), bevel=0)
 pw, ph = fw / 2 - .15, fh / 2 - .135
-quad('painting', [fc + Vector((sx * pw, .008, sz * ph)) for sx, sz in [(-1, -1), (1, -1), (1, 1), (-1, 1)]], image_mat('painting', PAINT, .3, .5))
+art_corners = [fc + Vector((sx * pw, .008, sz * ph)) for sx, sz in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
+M_PAINT = image_mat('painting', PAINT, .3, .5)
+quad('painting', art_corners, M_PAINT)
 
 # album sleeve on its ledge (the cover face is re-textured live by the app)
 size = 1.1; base = on_table(94, 250)
@@ -375,6 +377,162 @@ tube('glass stem', [lb + Vector((0, 0, .38)), lb + Vector((0, 0, .8))], .006, M_
 cord = [lb + Vector((.11, .04, .012)), lb + Vector((.3, .1, .009)), lb + Vector((.55, -.02, .009)), lb + Vector((.95, .06, .009))]
 tube('cord', cord, .009, M_BLACK)
 
+# ---------------------------------------------------------------- trailing plant on a hanging pot, over two books
+M_LEAF = [grainy(f'leaf{i}', c, .42, 60, .25, Coat_Weight=.25) for i, c in enumerate([(.030, .085, .018), (.055, .125, .022), (.018, .052, .016)])]
+M_STEM = grainy('stem', (.055, .06, .018), .6, 80, .2)
+M_TERRA = grainy('terracotta', (.21, .075, .032), .7, 70, .5)
+M_JUTE = grainy('jute', (.12, .075, .035), .9, 300, .6)
+
+def leaf(p, s, rz, rx, ry, m):
+    outline = [(0, 0), (.34, -.12), (.62, .12), (.46, .36), (.56, .58), (.24, .68), (0, 1.05), (-.24, .68), (-.56, .58), (-.46, .36), (-.62, .12), (-.34, -.12)]
+    verts = [(0, -.07, .42)] + [(x * .9, .05 * abs(x), z) for x, z in outline]   # cupped around a raised midrib
+    faces = [(0, 1 + i, 1 + (i + 1) % len(outline)) for i in range(len(outline))]
+    me = bpy.data.meshes.new('leaf'); me.from_pydata([(x * s, y * s, (z - .1) * s) for x, y, z in verts], [], faces)
+    o = link(bpy.data.objects.new('leaf', me)); o.location = p; o.rotation_euler = (rx, ry, rz)
+    return finish(o, m)
+
+pr = random.Random(21)
+pot = on_wall(3, 66, .25)
+lathe('pot', [(0, -.11), (.085, -.11), (.105, -.07), (.135, .07), (.148, .075), (.148, .105), (.122, .105), (.115, .08), (0, .08)], pot, M_TERRA, 80, bevel=.006)
+hook = pot + Vector((0, .1, .62))
+cyl('wall peg', .018, .14, hook + Vector((0, 0, -.02)), M_BRASS)
+for a in (math.pi * 1.5, math.pi * .17, math.pi * .83):
+    rim = pot + Vector((.147 * math.cos(a), .147 * math.sin(a), .09))
+    tube('cord', [hook, rim, pot + Vector((0, 0, -.15))], .0065, M_JUTE, smooth=False)
+
+def leaves_at(p, size, spread):
+    leaf(p + Vector((pr.uniform(-spread, spread), pr.uniform(-.035, .02), pr.uniform(-spread, spread))), size * pr.uniform(.75, 1.2),
+         pr.uniform(-.8, .8), pr.uniform(-.7, .35), pr.uniform(-2.6, 2.6), M_LEAF[pr.randrange(3)])
+for _ in range(95):   # crown of the plant
+    a, rr = pr.uniform(0, 2 * math.pi), pr.uniform(0, .17)
+    leaves_at(pot + Vector((rr * math.cos(a) * 1.25, rr * math.sin(a) * .8 - .02, .13 + pr.uniform(0, .13) * (1 - rr * 3))), .09, .03)
+for j, (dx, length) in enumerate([(-.19, .82), (-.11, 1.15), (-.03, .55), (.07, .98), (.14, .70), (.19, .40), (-.15, .42), (.02, .86)]):
+    start = pot + Vector((dx * .7, -.1 - .02 * (j % 3), .1))
+    pts = [start, pot + Vector((dx * 1.15, -.17 - .015 * (j % 3), .03))]
+    for i in range(1, 6):
+        t = i / 5
+        pts.append(pot + Vector((dx * 1.2 + pr.uniform(-.045, .045), -.17 + pr.uniform(-.03, .03), .03 - length * t)))
+    pts = [Vector((p.x, p.y, max(p.z, .2))) for p in pts]
+    tube('vine', pts, .0045, M_STEM)
+    for a, b in zip(pts[1:], pts[2:]):
+        for i in range(4):
+            leaves_at(a.lerp(b, (i + .5) / 4), .072, .032)
+bk = on_table(10, 192); bk.z = 0
+for i, (col, w, dp, rz) in enumerate([((.20, .055, .030), .52, .34, .10), ((.045, .075, .075), .46, .31, -.08)]):
+    z = i * .072
+    box('book pages', (w - .02, dp - .02, .052), bk + Vector((.008, 0, z + .036)), M_PAPER, bevel=.003, rot=(0, 0, rz))
+    for dz in (.006, .066):
+        box('book board', (w, dp, .012), bk + Vector((0, 0, z + dz)), grainy('book', col, .55, 220, .2), bevel=.004, rot=(0, 0, rz))
+
+# ---------------------------------------------------------------- sunburst electric guitar on a wall hanger (no brand)
+def spline(points, steps=8):
+    out, n = [], len(points)
+    for i in range(n):
+        p0, p1, p2, p3 = (Vector((*points[(i + k - 1) % n], 0)) for k in range(4))
+        for s in range(steps):
+            t = s / steps
+            q = .5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3)
+            out.append((q.x, q.y))
+    return out
+
+GW = .60                                    # body width; everything below is in body widths
+g0 = on_wall(483, 171, WALL_Y - .1)         # bottom of the body, on the centre line
+def gpt(x, z, depth=0.0): return g0 + Vector((x * GW, -depth * GW, z * GW))
+
+def slab(name, outline, front, thick, material, bevel=.008, uv_box=None):
+    n = len(outline)
+    verts = [gpt(x, z, front) for x, z in outline] + [gpt(x, z, front - thick) for x, z in outline]
+    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in verts], [], faces)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
+    if uv_box:
+        x0, x1, z0, z1 = uv_box; uv = me.uv_layers.new()
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                v = me.vertices[me.loops[li].vertex_index].co
+                uv.data[li].uv = (((v.x - g0.x) / GW - x0) / (x1 - x0), ((v.z - g0.z) / GW - z0) / (z1 - z0))
+    o = link(bpy.data.objects.new(name, me))
+    return finish(o, material, bevel)
+
+BODY = spline([(0, 0), (.24, .02), (.42, .13), (.48, .30), (.44, .47), (.36, .62), (.37, .74), (.45, .88), (.47, 1.00), (.41, 1.05), (.31, .98), (.21, .86),
+               (0, .83), (-.13, .90), (-.22, 1.10), (-.33, 1.23), (-.43, 1.22), (-.47, 1.08), (-.43, .90), (-.36, .72), (-.40, .57), (-.50, .37), (-.47, .17), (-.30, .03)])
+
+def sunburst():
+    w, h = 400, 520; y, x = np.mgrid[0:h, 0:w]
+    x = -.5 + x / (w - 1); z = 1.28 * (1 - y / (h - 1))
+    d = np.full((h, w), 9.0)
+    for px_, pz in BODY[::2]:
+        d = np.minimum(d, np.hypot(x - px_, z - pz))
+    stops = [0, .035, .09, .17, .5]
+    cols = np.array([[.035, .012, .006], [.06, .018, .007], [.22, .065, .012], [.48, .20, .030], [.60, .28, .045]])
+    img = np.stack([np.interp(d, stops, cols[:, i]) for i in range(3)], -1)
+    img *= (.86 + .28 * fbm(h, w, 2)[..., None]) * (1 + .09 * np.sin(x * 150 + fbm(h, w, 3) * 14))[..., None]
+    return save_png('guitar_art', img)
+
+M_BURST = image_mat('sunburst', sunburst(), .16, .7)
+M_GUARD = grainy('pickguard', (.66, .60, .45), .24, 200, .05, Coat_Weight=.4)
+M_MAPLE = wood('maple', (.20, .085, .022), (.38, .19, .052), (.55, .31, .10), 3.0, coat=.5, rough=(.16, .3))
+M_ROSE = wood('rosewood', (.012, .005, .003), (.035, .015, .007), (.075, .032, .014), 4.0, coat=.1)
+slab('guitar body', BODY, .14, .14, M_BURST, .012, uv_box=(-.5, .5, 0, 1.28))
+slab('pickguard', spline([(-.02, .22), (.14, .26), (.29, .34), (.30, .47), (.22, .58), (.23, .72), (.32, .85), (.22, .84), (.09, .80), (-.09, .82),
+                          (-.20, .99), (-.30, 1.07), (-.31, .90), (-.26, .72), (-.27, .57), (-.33, .42), (-.24, .28)], 5), .152, .014, M_GUARD, .003)
+def gbox(name, x, z, w, h, depth, t, m, rz=0.0, bevel=.003):
+    return box(name, (w * GW, t * GW, h * GW), gpt(x, z, depth), m, bevel=bevel, rot=(0, rz, 0))
+for z, tl in ((.47, -.12), (.62, 0), (.77, 0)):
+    gbox('pickup', 0, z, .27, .058, .165, .03, M_CREAM, tl, .006)
+    for i in range(6):
+        gbox('pole', -.09 + i * .036, z + (i - 2.5) * .036 * tl, .016, .016, .183, .008, M_CHROME)
+gbox('bridge plate', 0, .29, .30, .14, .16, .02, M_CHROME)
+for i in range(6):
+    gbox('saddle', -.088 + i * .0352, .30, .026, .055, .18, .02, M_CHROME)
+for x, z in ((.25, .40), (.31, .29), (.34, .18)):
+    tube('knob', [gpt(x, z, .15), gpt(x, z, .20)], .033 * GW, M_CREAM, smooth=False)
+gbox('switch', .19, .50, .016, .075, .175, .03, M_BLACK, -.5)
+# neck, fretboard, frets and dots
+TOP = 2.50
+def strip(name, z0, z1, w0, w1, front, t, m, bevel=.004):
+    return slab(name, [(-w0 / 2, z0), (w0 / 2, z0), (w1 / 2, z1), (-w1 / 2, z1)], front, t, m, bevel)
+strip('neck', .80, TOP, .185, .148, .185, .09, M_MAPLE, .012)
+strip('fretboard', .84, TOP - .01, .176, .140, .202, .02, M_ROSE)
+scale = TOP - .28
+for i in range(1, 22):
+    z = TOP - scale * (1 - 2 ** (-i / 12))
+    if z > .86:
+        gbox('fret', 0, z, .17 - .036 * (z - .84) / 1.66, .006, .206, .006, M_CHROME, bevel=.001)
+    if i in (3, 5, 7, 9, 12, 15, 17):
+        dz = TOP - scale * (1 - 2 ** (-(i - .5) / 12))
+        tube('inlay', [gpt(0, dz, .2), gpt(0, dz, .205)], .011 * GW, M_GUARD, smooth=False)
+slab('headstock', spline([(-.074, TOP - .03), (.074, TOP - .03), (.078, 2.66), (.13, 2.78), (.15, 2.90), (.10, 2.96), (.02, 2.92), (-.055, 2.80), (-.07, 2.64)], 6), .18, .07, M_MAPLE, .008)
+gbox('nut', 0, TOP, .15, .018, .208, .012, M_GUARD)
+for i in range(6):
+    z = 2.56 + i * .062; px_ = -.035 + i * .017
+    tube('post', [gpt(px_, z, .18), gpt(px_, z, .235)], .012 * GW, M_CHROME, smooth=False)
+    tube('key shaft', [gpt(px_, z, .14), gpt(-.135 + i * .012, z, .14)], .009 * GW, M_CHROME, smooth=False)
+    gbox('key', -.155 + i * .012, z, .042, .04, .14, .025, M_CHROME, bevel=.006)
+    xb = -.088 + i * .0352
+    tube('string', [gpt(xb, .30, .197), gpt(xb * .72, TOP, .217), gpt(px_, z, .228)], (.0042 - i * .0004) * GW, M_CHROME, smooth=False)
+# hanger yoke under the headstock
+gbox('hanger plate', 0, 2.40, .17, .17, -.11, .04, M_WALNUT, bevel=.008)
+for sx in (-1, 1):
+    tube('hanger', [gpt(0, 2.40, -.09), gpt(sx * .12, 2.42, .05), gpt(sx * .11, 2.46, .22)], .018 * GW, M_BLACK)
+
+# ---------------------------------------------------------------- clear dust cover, standing open on its hinges
+M_ACRYLIC = mat('acrylic', (.93, .96, .97), .02, Transmission_Weight=1.0, IOR=1.49)
+LID_W, LID_D, LID_H, T = 1.38, 1.0, .11, .012
+hinge = Vector((tc.x, tc.y + .475, .19))
+tip_ = math.radians(-2)                     # leaning a hair forward, clear of the wall
+Rl = Euler((tip_, 0, 0)).to_matrix()
+def lid_part(name, size, local, m=M_ACRYLIC):
+    o = box(name, size, hinge + Rl @ Vector(local), m, bevel=.004, rot=(tip_, 0, 0))
+    o.visible_shadow = False
+    return o
+LID = [lid_part('lid top', (LID_W, T, LID_D), (0, LID_H, LID_D / 2)),
+       lid_part('lid front', (LID_W, LID_H, T), (0, LID_H / 2, LID_D)),
+       lid_part('lid left', (T, LID_H, LID_D), (-LID_W / 2, LID_H / 2, LID_D / 2)),
+       lid_part('lid right', (T, LID_H, LID_D), (LID_W / 2, LID_H / 2, LID_D / 2))]
+for sx in (-.45, .45):
+    cyl('hinge', .022, .06, hinge + Vector((sx, .005, -.04)), M_CHROME)
+
 # ---------------------------------------------------------------- light
 def light(kind, loc, color, energy, **kw):
     l = bpy.data.lights.new(kind, kind); l.color = color; l.energy = energy
@@ -431,37 +589,36 @@ def render(name):
 render('plate.png')
 if DRAFT: sys.exit(0)
 
-# Pass 2: how much light falls on the two live surfaces (rendered white, crop only).
+# Pass 2: how much light falls on the surfaces the app draws on (cover, label, framed picture, wall), rendered white.
 def whiten(m):
     nt, b = nodes(m)
     for l in list(b.inputs['Base Color'].links): nt.links.remove(l)
     b.inputs['Base Color'].default_value = (.8, .8, .8, 1); b.inputs['Coat Weight'].default_value = 0
     b.inputs['Roughness'].default_value = .8
-whiten(M_COVER); whiten(M_LABEL)
+for m in (M_COVER, M_LABEL, M_PAINT, M_WALL): whiten(m)
 label_quad = [Vector((rc.x + sx * R_LAB, rc.y + sy * R_LAB, top + .0017)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
-pts = [px(p) for p in cover_corners + label_quad]
-r = scene.render; r.use_border = True; r.use_crop_to_border = False
-r.border_min_x = max(0, (min(p[0] for p in pts) + PAD) / VIEW_W - .01); r.border_max_x = min(1, (max(p[0] for p in pts) + PAD) / VIEW_W + .01)
-r.border_min_y = max(0, 1 - max(p[1] for p in pts) / 300 - .01); r.border_max_y = min(1, 1 - min(p[1] for p in pts) / 300 + .01)
+for o in LID: o.hide_render = True
+cy.samples = max(48, SAMPLES // 3)
 scene.view_settings.view_transform = 'Standard'; scene.view_settings.look = 'None'; scene.view_settings.exposure = 0
 render('light.png')
 
-# Pass 3: matte. Red = visible cover, green = visible label; everything else black (so it occludes correctly).
+# Pass 3: mattes. mask: red = visible cover, green = label, blue = framed picture. wall: white where bare wall shows.
 def emit(col):
     m = bpy.data.materials.new('matte'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
     e = nt.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (*col, 1)
     o = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(e.outputs[0], o.inputs[0]); return m
-black, red, green = emit((0, 0, 0)), emit((1, 0, 0)), emit((0, 1, 0))
-for o in scene.collection.objects:
-    if o.type in ('MESH', 'CURVE'):
-        if o.name == 'shade': o.hide_render = True; continue
-        for s in o.material_slots:
-            s.material = red if s.material == M_COVER else green if s.material == M_LABEL else black
+black, red, green, blue, white = (emit(c) for c in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)])
+slots = [(o, i, s.material) for o in scene.collection.objects if o.type in ('MESH', 'CURVE') for i, s in enumerate(o.material_slots)]
+def matte(name, colours):
+    for o, i, m in slots: o.material_slots[i].material = colours.get(m, black)
+    render(name)
 world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0
 for o in scene.collection.objects:
     if o.type == 'LIGHT': o.hide_render = True
 cy.samples = 24; cy.use_denoising = False; cy.use_adaptive_sampling = False
-render('mask.png')
+matte('wall.png', {M_WALL: white})          # the lamp shade stays in front of things stuck on the wall
+shade.hide_render = True
+matte('mask.png', {M_COVER: red, M_LABEL: green, M_PAINT: blue})
 
 def homography(dst):
     """Screen (reference px) -> texture uv, for a quad given bottom-left, bottom-right, top-right, top-left."""
@@ -474,4 +631,5 @@ def homography(dst):
 
 with open(os.path.join(OUT, 'layout.js'), 'w') as f:
     f.write('// Written by render/room.py\nexport default ' + json.dumps({
-        'cover': homography([px(p) for p in cover_corners]), 'label': homography([px(p) for p in label_quad])}) + ';\n')
+        'cover': homography([px(p) for p in cover_corners]), 'label': homography([px(p) for p in label_quad]),
+        'picture': homography([px(p) for p in art_corners])}) + ';\n')

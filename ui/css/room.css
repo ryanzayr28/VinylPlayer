@@ -32,3 +32,20 @@ body.idle #bar{opacity:0;pointer-events:none}
 #panel button:hover{background:#4a2d18}
 #panel .row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 #panel small{display:block;opacity:.65;line-height:1.45;margin-top:4px}
+
+/* decoration editor */
+#decor-layer{position:absolute;inset:0;z-index:5;touch-action:none}
+#decor-layer[hidden]{display:none}
+.decor-box{position:absolute;outline:1px dashed #ffffffaa;cursor:move;min-width:12px}
+.decor-box.sel{outline:2px solid #ffb066}
+.decor-box span{display:none;position:absolute;width:16px;height:16px;border-radius:50%;background:#ffb066;border:2px solid #1a0f09}
+.decor-box.sel span{display:block}
+.decor-box .size{right:-10px;bottom:-10px;cursor:nwse-resize}
+.decor-box .turn{left:calc(50% - 10px);top:-30px;cursor:grab}
+#decor-tools{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;
+  width:max-content;max-width:94vw;box-sizing:border-box;padding:10px 14px;background:#1a0f09ee;color:#f1ddc4;border:1px solid #ffffff1a;border-radius:12px;font:13px "SF Pro Text","Inter Variable","Segoe UI",sans-serif}
+#decor-tools[hidden]{display:none}
+#decor-tools label{display:flex;align-items:center;gap:6px}
+#decor-tools input{width:100px;accent-color:#d98a45}
+#decor-tools button{background:#2f1d11;color:inherit;border:1px solid #ffffff2a;border-radius:7px;padding:6px 10px;cursor:pointer}
+body.editing #lyrics{pointer-events:none;opacity:.35}
