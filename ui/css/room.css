@@ -4,13 +4,14 @@ body.idle{cursor:none}
 #stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 #room{display:block;width:100%;height:100%}
 /* Wall lyrics: GlassLyrics' renderer and font, inked onto the wall (no panel). Values come from Settings. */
-#lyrics{position:absolute;mix-blend-mode:multiply;--accent:#ffb066;--dblur:0px;--hl:0;--dim:.38;--jc:flex-start;
+#lyrics{position:absolute;mix-blend-mode:multiply;--dblur:0px;--dim:.38;--jc:flex-start;
   -webkit-mask-image:linear-gradient(transparent,#000 16%,#000 76%,transparent);mask-image:linear-gradient(transparent,#000 16%,#000 76%,transparent)}
-#lyrics .lv-line{padding:.06em 0;text-shadow:none;opacity:var(--next)}
+/* padding leaves room for the glow, which the box would otherwise cut off */
+#lyrics .lv-line{padding:.12em .5em;opacity:var(--next)}
 #lyrics .lv-line.past{opacity:var(--prev)}
 #lyrics .lv-line.active{opacity:var(--cur)}
-#lyrics .lv-msg{padding:0}
-#lyrics .pick{display:block;margin:.15em 0;padding:0;border:0;background:none;font:inherit;font-size:.5em;color:var(--active);text-align:left;text-decoration:underline;cursor:pointer}
+#lyrics .lv-msg{padding:0 .72em}
+#lyrics .pick{display:block;margin:.15em .5em;padding:0;border:0;background:none;font:inherit;font-size:.5em;color:var(--active);text-align:left;text-decoration:underline;cursor:pointer}
 
 /* discreet controls, shown while the mouse moves */
 #bar{position:fixed;top:10px;right:10px;display:flex;gap:6px;transition:opacity .35s}
@@ -32,3 +33,27 @@ body.idle #bar{opacity:0;pointer-events:none}
 #panel button:hover{background:#4a2d18}
 #panel .row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 #panel small{display:block;opacity:.65;line-height:1.45;margin-top:4px}
+
+/* decoration editor */
+#decor-layer{position:absolute;inset:0;z-index:5;touch-action:none}
+#decor-layer[hidden]{display:none}
+.decor-box{position:absolute;outline:1px dashed #ffffffaa;cursor:move;min-width:12px}
+.decor-box.sel{outline:2px solid #ffb066}
+.decor-box span{display:none;position:absolute;width:16px;height:16px;border-radius:50%;background:#ffb066;border:2px solid #1a0f09}
+.decor-box.sel span{display:block}
+.decor-box .size{right:-10px;bottom:-10px;cursor:nwse-resize}
+.decor-box .turn{left:calc(50% - 10px);top:-30px;cursor:grab}
+#decor-tools{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;
+  width:max-content;max-width:94vw;box-sizing:border-box;padding:10px 14px;background:#1a0f09ee;color:#f1ddc4;border:1px solid #ffffff1a;border-radius:12px;font:13px "SF Pro Text","Inter Variable","Segoe UI",sans-serif}
+#decor-tools[hidden]{display:none}
+#decor-tools label{display:flex;align-items:center;gap:6px}
+#decor-tools input{width:100px;accent-color:#d98a45}
+#decor-tools button{background:#2f1d11;color:inherit;border:1px solid #ffffff2a;border-radius:7px;padding:6px 10px;cursor:pointer}
+body.editing #lyrics{pointer-events:none;opacity:.35}
+
+#b-wrong{display:grid;place-items:center;padding:0}
+#b-wrong svg{width:15px;height:15px}
+#b-wrong.busy svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#flash{position:fixed;top:50px;right:10px;padding:7px 12px;border-radius:9px;background:#1b100ae6;color:#f1ddc4;font:13px "SF Pro Text","Inter Variable","Segoe UI",sans-serif;opacity:0;transition:opacity .3s;pointer-events:none}
+#flash.on{opacity:1}

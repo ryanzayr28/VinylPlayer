@@ -4,19 +4,21 @@ const SERIF = '"Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Geo
 export const STYLES = { rise_word: 'Rise & word glow', rise_glow: 'Rise & glow', word_lift: 'Word lift', plain_sweep: 'Plain sweep', shimmer: 'Shimmer sweep' };
 
 export const DEFAULTS = {
+  room: 'warm', rain: .7,
   brightness: 1, warmth: 0, vignette: .15, hue: 0, saturation: 1, contrast: 1,
-  font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#180a03', otherColor: '#3a1d0c', prevOpacity: .12, nextOpacity: .4, activeOpacity: 1,
-  letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 40, height: 26.5,
-  style: 'rise_word', wordByWord: true, estimateWords: false,
+  font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#fff8ee', otherColor: '#fff1de', prevOpacity: .16, nextOpacity: .42, activeOpacity: 1, glow: .7, glowColor: '#ffb066',
+  letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 38, height: 26.5,
+  style: 'rise_word', wordByWord: true, estimateWords: true,
   rpm: 33.3, labelFromCover: true, labelColor: '#4a6b45', showCover: true, coverBrightness: 1,
   fullscreen: false, onTop: false, titleBar: false,
 };
 // Presets change the look only, never window behaviour.
-const LOOK = Object.keys(DEFAULTS).filter((k) => !['fullscreen', 'onTop', 'titleBar'].includes(k));
+const LOOK = Object.keys(DEFAULTS).filter((k) => !['room', 'rain', 'fullscreen', 'onTop', 'titleBar'].includes(k));
 export const BUILT_IN = {
   'Original Reference': {},
-  'Dark Vinyl': { brightness: .72, vignette: .5, nextOpacity: .3, color: '#0d0501' },
-  'Warm Vintage': { warmth: .75, brightness: 1.04, vignette: .3, color: '#2a1005' },
+  'Ink Lyrics': { color: '#180a03', otherColor: '#3a1d0c', nextOpacity: .4, prevOpacity: .12, glow: 0 },
+  'Dark Vinyl': { brightness: .72, vignette: .5, nextOpacity: .3 },
+  'Warm Vintage': { warmth: .75, brightness: 1.04, vignette: .3 },
   'Midnight': { brightness: .5, warmth: -.15, vignette: .65, color: '#f3dcc0', otherColor: '#d9b997', nextOpacity: .45, prevOpacity: .18 },
 };
 
@@ -42,6 +44,25 @@ export function update(patch) {
   listeners.forEach((fn) => fn(settings, patch));
 }
 
+/** Glow and word-animation choices as GlassLyrics has them. */
+function motionFrom(g) {
+  const patch = {};
+  if (Number.isFinite(g.highlight)) patch.glow = Math.min(1, Math.max(0, g.highlight));
+  if (/^#[0-9a-f]{6}$/i.test(g.accent || '')) patch.glowColor = g.accent;
+  if (typeof g.word_by_word === 'boolean') patch.wordByWord = g.word_by_word;
+  if (typeof g.estimate_words === 'boolean') patch.estimateWords = g.estimate_words;
+  return patch;
+}
+/** Once, for people updating from a version without glow: take GlassLyrics' glow, or the normal defaults. */
+export function upgrade(g) {
+  if (read('vp.glow', false)) return;
+  write('vp.glow', true);
+  // Dark lettering nobody changed becomes GlassLyrics' light lettering, which is what lets the glow show.
+  const ink = settings.color === '#180a03' && settings.otherColor === '#3a1d0c';
+  const light = { color: DEFAULTS.color, otherColor: DEFAULTS.otherColor, prevOpacity: DEFAULTS.prevOpacity, nextOpacity: DEFAULTS.nextOpacity };
+  update({ estimateWords: true, ...(ink ? light : {}), ...(g ? motionFrom(g) : {}) });
+}
+
 /** Apply the font, weight and style saved by GlassLyrics. */
 export function fromGlassLyrics(g) {
   if (!g) return false;
@@ -49,16 +70,18 @@ export function fromGlassLyrics(g) {
   if (safeFont(g.font_family)) patch.font = g.font_family;
   if (Number.isFinite(g.font_weight)) patch.weight = Math.min(900, Math.max(100, g.font_weight));
   if (STYLES[g.lyric_style]) patch.style = g.lyric_style;
+  Object.assign(patch, motionFrom(g));
   update(patch);
   return true;
 }
 
 const CONTROLS = [
+  ['Room theme', [['room', 'Room', { warm: 'Warm Room', rainy: 'Rainy Midnight Listening Room' }], ['rain', 'Rain', 0, 1, .05]]],
   ['Lighting', [['brightness', 'Brightness', .4, 1.4, .01], ['warmth', 'Warmth', -1, 1, .05], ['vignette', 'Edge shadow', 0, .8, .01]]],
   ['Room colour', [['hue', 'Hue shift', -180, 180, 1], ['saturation', 'Saturation', 0, 2, .02], ['contrast', 'Contrast', .6, 1.5, .01]]],
   ['Wall lyrics', [['font', 'Font', { [DEFAULT_FONT]: 'SF Pro Display', [SERIF]: 'Editorial serif' }], ['fontSize', 'Size', .6, 1.6, .02], ['weight', 'Weight', 100, 900, 50],
     ['color', 'Current line', 'color'], ['otherColor', 'Other lines', 'color'], ['prevOpacity', 'Past opacity', 0, 1, .02], ['nextOpacity', 'Upcoming opacity', 0, 1, .02],
-    ['activeOpacity', 'Current opacity', .3, 1, .02], ['letterSpacing', 'Letter spacing', -.05, .1, .002], ['lineHeight', 'Line spacing', 1, 1.8, .02],
+    ['activeOpacity', 'Current opacity', .3, 1, .02], ['glow', 'Glow strength', 0, 1, .05], ['glowColor', 'Glow colour', 'color'], ['letterSpacing', 'Letter spacing', -.05, .1, .002], ['lineHeight', 'Line spacing', 1, 1.8, .02],
     ['align', 'Alignment', { left: 'Left', center: 'Centre', right: 'Right' }], ['x', 'Move sideways', -8, 45, .5], ['y', 'Move up or down', -5, 30, .5],
     ['width', 'Width', 20, 70, 1], ['height', 'Visible height', 8, 55, .5], ['style', 'Lyric style', STYLES], ['wordByWord', 'Word highlighting', 'check'], ['estimateWords', 'Estimate word timing', 'check']]],
   ['Vinyl', [['rpm', 'Speed (rpm)', 10, 78, .1], ['labelFromCover', 'Cover on label', 'check'], ['labelColor', 'Plain label colour', 'color']]],
@@ -66,7 +89,7 @@ const CONTROLS = [
   ['Window', [['fullscreen', 'Full screen', 'check'], ['onTop', 'Always on top', 'check'], ['titleBar', 'Windows title bar', 'check']]],
 ];
 
-export function buildPanel(panel, { importGlass, close }) {
+export function buildPanel(panel, { importGlass, close, extra }) {
   const h = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const button = (text, onclick) => h('button', { type: 'button', textContent: text, onclick });
   const inputs = {};
@@ -79,6 +102,16 @@ export function buildPanel(panel, { importGlass, close }) {
       }
     }
   };
+
+  const group = ([title, rows]) => [h('h3', { textContent: title }), ...rows.map(([key, label, a, b, c]) => {
+      let input;
+      if (a === 'check') input = h('input', { type: 'checkbox', onchange: (e) => update({ [key]: e.target.checked }) });
+      else if (a === 'color') input = h('input', { type: 'color', oninput: (e) => update({ [key]: e.target.value }) });
+      else if (typeof a === 'object') input = h('select', { onchange: (e) => update({ [key]: e.target.value }) }, ...Object.entries(a).map(([v, t]) => new Option(t, v)));
+      else input = h('input', { type: 'range', min: a, max: b, step: c, oninput: (e) => update({ [key]: Number(e.target.value) }) });
+      inputs[key] = input;
+      return h('label', {}, label, input);
+    })];
 
   const presets = h('select');
   const userPresets = () => read('vp.presets', {});
@@ -111,6 +144,7 @@ export function buildPanel(panel, { importGlass, close }) {
 
   panel.replaceChildren(
     h('header', {}, 'Settings', button('✕', close)),
+    ...group(CONTROLS[0]),
     h('h3', { textContent: 'Presets' }), presets, h('div', { className: 'row' }, nameBox),
     h('div', { className: 'row' },
       button('Save as new', () => { const n = named(); if (n) store(n, current()); }),
@@ -118,21 +152,14 @@ export function buildPanel(panel, { importGlass, close }) {
       button('Duplicate', () => { const from = presets.value; store(`${from} copy`, isMine() ? userPresets()[from] : { ...DEFAULTS, ...BUILT_IN[from] }); }),
       button('Delete', () => { if (isMine()) store(null, null, presets.value); else note.textContent = 'Built-in presets cannot be deleted.'; })),
     note,
-    ...CONTROLS.flatMap(([title, rows]) => [h('h3', { textContent: title }), ...rows.map(([key, label, a, b, c]) => {
-      let input;
-      if (a === 'check') input = h('input', { type: 'checkbox', onchange: (e) => update({ [key]: e.target.checked }) });
-      else if (a === 'color') input = h('input', { type: 'color', oninput: (e) => update({ [key]: e.target.value }) });
-      else if (typeof a === 'object') input = h('select', { onchange: (e) => update({ [key]: e.target.value }) }, ...Object.entries(a).map(([v, t]) => new Option(t, v)));
-      else input = h('input', { type: 'range', min: a, max: b, step: c, oninput: (e) => update({ [key]: Number(e.target.value) }) });
-      inputs[key] = input;
-      return h('label', {}, label, input);
-    })]),
+    extra,
+    ...CONTROLS.slice(1).flatMap(group),
     h('div', { className: 'row' },
       button('Use my GlassLyrics font', async () => { note2.textContent = (await importGlass()) ? 'Font, weight and style copied from GlassLyrics.' : 'No GlassLyrics settings found on this PC.'; refresh(); }),
       button('Reset to defaults', () => update({ ...DEFAULTS }))),
   );
   const note2 = h('small');
-  panel.append(note2, h('small', { textContent: 'The room is a rendered picture, so furniture, lamp and table cannot be moved or swapped here.' }));
+  panel.append(note2, h('small', { textContent: 'Each room is a rendered picture, so its furniture and lamps cannot be moved here. Presets do not include your decorations.' }));
   refresh();
   onChange(refresh);
 }

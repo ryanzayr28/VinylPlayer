@@ -1,13 +1,17 @@
 // The room fills the window, follows Spotify, and is adjusted from the settings panel.
 import { createRoom, REF_W, REF_H } from './scene.js';
-import { settings, onChange, update, hasSaved, fromGlassLyrics, buildPanel, safeFont, DEFAULT_FONT, STYLES } from './settings.js';
+import { createDecor } from './decor.js';
+import { settings, onChange, update, hasSaved, fromGlassLyrics, buildPanel, safeFont, upgrade, DEFAULT_FONT, STYLES } from './settings.js';
 
 const stage = document.getElementById('stage');
 const lyricsEl = document.getElementById('lyrics');
 const panel = document.getElementById('panel');
 const tauri = window.__TAURI__;
 const room = await createRoom(document.getElementById('room'));
-let view = null, styleLyrics = () => {};
+let view = null, styleLyrics = () => {}, decor = null;
+
+// Where the lyrics sit on each room's wall (percent of the scene), and how big they are there.
+const WALL = { warm: { x: 14, y: 7, width: 1, height: 1, size: 1 }, rainy: { x: 15, y: 15.8, width: .55, height: .68, size: .62 } };
 
 /** Cover the whole window (no black bars) and keep the lyrics inside the visible part. */
 function fit() {
@@ -16,28 +20,38 @@ function fit() {
   stage.style.width = `${w}px`; stage.style.height = `${h}px`;
   const cutX = (w - innerWidth) / 2, cutY = (h - innerHeight) / 2;
   const px = (pct, of) => (pct / 100) * of;
-  lyricsEl.style.left = `${Math.max(cutX + 8, px(12 + settings.x, w))}px`;
-  lyricsEl.style.top = `${Math.max(cutY + 8, px(7 + settings.y, h))}px`;
-  lyricsEl.style.width = `${px(settings.width, w)}px`;
-  lyricsEl.style.height = `${px(settings.height, h)}px`;
-  lyricsEl.style.setProperty('--fs', `${w * 0.0439 * settings.fontSize}px`);
+  const at = WALL[settings.room] || WALL.warm;
+  // Each line has half a letter of padding on both sides (room for the glow); the box grows to match.
+  const fs = w * 0.0439 * settings.fontSize * at.size;
+  lyricsEl.style.left = `${Math.max(cutX + 8, px(at.x + settings.x, w)) - fs / 2}px`;
+  lyricsEl.style.top = `${Math.max(cutY + 8, px(at.y + settings.y, h))}px`;
+  lyricsEl.style.width = `${px(settings.width * at.width, w) + fs}px`;
+  lyricsEl.style.height = `${px(settings.height * at.height, h)}px`;
+  lyricsEl.style.setProperty('--fs', `${fs}px`);
   room.resize(w, h, devicePixelRatio);
   view?.scrollToActive();
 }
 
 let playing = false, raf = 0, last = 0;
+let songProgress = () => null; // 0..1 through the song, or null when nothing is loaded
 function frame(t) {
-  room.spin(Math.min(.1, (t - last) / 1000)); last = t;
+  const dt = Math.min(.1, (t - last) / 1000);
+  const raining = room.weather(t / 1000) && settings.rain > 0;
+  // Rain alone (music paused) is drawn at half rate to go easy on the GPU.
+  if (!playing && raining && dt < .03 && !armMoving) { raf = requestAnimationFrame(frame); return; }
+  last = t;
+  if (playing) room.spin(dt);
+  armMoving = room.stepArm(songProgress(), dt);
   room.render();
-  raf = requestAnimationFrame(frame);
+  raf = playing || armMoving || raining ? requestAnimationFrame(frame) : 0;
 }
-/** No animation loop at all while paused or hidden. */
-function setPlaying(p) {
-  playing = p;
-  cancelAnimationFrame(raf); raf = 0;
-  if (p && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+let armMoving = false;
+/** No animation loop at all while hidden, or (in a room without weather) while paused. */
+function animate() {
+  if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
 }
-document.addEventListener('visibilitychange', () => setPlaying(playing));
+function setPlaying(p) { playing = p; animate(); }
+document.addEventListener('visibilitychange', animate);
 
 function apply() {
   const s = settings, css = (k, v) => lyricsEl.style.setProperty(k, v);
@@ -46,13 +60,18 @@ function apply() {
   css('--text', s.otherColor); css('--active', s.color);
   css('--prev', s.prevOpacity); css('--next', s.nextOpacity); css('--cur', s.activeOpacity);
   css('letter-spacing', `${s.letterSpacing}em`);
-  // Light ink (Midnight) has to sit on top of the wall; dark ink multiplies into it.
+  css('--hl', s.glow); css('--accent', s.glowColor);
+  // Light ink and glow have to sit on top of the wall (multiplying would darken the glow away).
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(s.color.slice(i, i + 2), 16));
-  css('mix-blend-mode', r + g + b > 384 ? 'normal' : 'multiply');
+  css('mix-blend-mode', s.glow > 0 || r + g + b > 384 ? 'normal' : 'multiply');
+  // GlassLyrics' "smooth" animation: lines glide to their new place.
+  document.documentElement.dataset.anim = 'smooth';
   document.documentElement.dataset.lstyle = STYLES[s.style] ? s.style : 'rise_word';
   room.apply(s);
   fit();
   styleLyrics();
+  room.setRoom(s.room).then(animate);
+  animate();
 }
 
 // ---- window controls ----
@@ -63,22 +82,37 @@ async function applyWindow(patch = settings) {
   if ('onTop' in patch) await win.setAlwaysOnTop(settings.onTop);
   if ('fullscreen' in patch) await win.setFullscreen(settings.fullscreen);
 }
+let flashTimer = 0;
+function flash(message) {
+  const f = document.getElementById('flash');
+  f.textContent = message; f.classList.add('on');
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => f.classList.remove('on'), 2200);
+}
+/** "Wrong lyrics?": the next version the providers have for this song, as in GlassLyrics. */
+async function wrongLyrics() {
+  const b = document.getElementById('b-wrong');
+  if (!tauri || b.classList.contains('busy')) return;
+  b.classList.add('busy');
+  try { flash(await tauri.core.invoke('lyrics_next_version')); } catch (e) { flash(String(e)); }
+  b.classList.remove('busy');
+}
+document.getElementById('b-wrong').onclick = wrongLyrics;
 const toggleFull = () => update({ fullscreen: !settings.fullscreen });
 const togglePanel = (open = panel.hidden) => { panel.hidden = !open; wake(); };
 let idle = 0;
 function wake() {
   document.body.classList.remove('idle'); clearTimeout(idle);
-  idle = setTimeout(() => { if (panel.hidden) document.body.classList.add('idle'); }, 2500);
+  idle = setTimeout(() => { if (panel.hidden && !decor?.editing) document.body.classList.add('idle'); }, 2500);
 }
 addEventListener('mousemove', wake);
 document.getElementById('b-settings').onclick = () => togglePanel();
 document.getElementById('b-full').onclick = toggleFull;
 document.getElementById('b-min').onclick = () => win?.minimize();
 document.getElementById('b-close').onclick = () => win?.close();
-stage.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleFull(); });
+stage.addEventListener('dblclick', (e) => { if (!decor?.editing && !e.target.closest('button')) toggleFull(); });
 // With no title bar, dragging the picture moves the window.
 let press = null;
-stage.addEventListener('mousedown', (e) => { press = e.button === 0 && !e.target.closest('button') ? [e.screenX, e.screenY] : null; });
+stage.addEventListener('mousedown', (e) => { press = e.button === 0 && !decor?.editing && !e.target.closest('button') ? [e.screenX, e.screenY] : null; });
 addEventListener('mouseup', () => { press = null; });
 stage.addEventListener('mousemove', (e) => {
   if (press && !settings.fullscreen && Math.hypot(e.screenX - press[0], e.screenY - press[1]) > 4) { press = null; win?.startDragging(); }
@@ -86,8 +120,9 @@ stage.addEventListener('mousemove', (e) => {
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input[type=text]')) return;
   if (e.key === 'F11') { e.preventDefault(); toggleFull(); }
-  else if (e.key === 'Escape') { if (!panel.hidden) togglePanel(false); else if (settings.fullscreen) toggleFull(); }
+  else if (e.key === 'Escape') { if (decor?.editing) decor.edit(false); else if (!panel.hidden) togglePanel(false); else if (settings.fullscreen) toggleFull(); }
   else if (e.key === ',' && e.ctrlKey) togglePanel();
+  else if (e.key.toLowerCase() === 'w' && !e.ctrlKey && !e.repeat) wrongLyrics();
   else if (e.key.toLowerCase() === 's' && !e.ctrlKey) {
     const all = Object.keys(STYLES);
     update({ style: all[(all.indexOf(settings.style) + 1) % all.length] });
@@ -95,7 +130,9 @@ addEventListener('keydown', (e) => {
 });
 
 const importGlass = async () => (tauri ? fromGlassLyrics(await tauri.core.invoke('glasslyrics_look').catch(() => null)) : false);
-buildPanel(panel, { importGlass, close: () => togglePanel(false) });
+// Editing decorations needs the whole scene, so the settings panel closes while it is on.
+decor = await createDecor({ room, stage, onEdit: (on) => { if (on) panel.hidden = true; wake(); } });
+buildPanel(panel, { importGlass, close: () => togglePanel(false), extra: decor.section });
 addEventListener('resize', fit);
 onChange((_, patch) => { apply(); applyWindow(patch); });
 apply();
@@ -112,6 +149,7 @@ async function live() {
   const { PlayerClock, startClockSync, createDriver, applyLyricsSettings, invoke, listen, el } = await import('./common.js');
   // First start: look like GlassLyrics does on this PC.
   if (!hasSaved()) await importGlass();
+  upgrade(await invoke('glasslyrics_look').catch(() => null));
   view = new LyricsView(lyricsEl, 'list');
   const clock = new PlayerClock();
   const driver = createDriver(view, clock);
@@ -119,7 +157,9 @@ async function live() {
   const onClock = () => {
     if (clock.playing !== spinning) { spinning = clock.playing; setPlaying(spinning); }
     driver.kick();
+    animate(); // a seek while paused still has to move the needle
   };
+  songProgress = () => (clock.loaded && clock.duration > 0 ? Math.min(1, Math.max(0, clock.now() / clock.duration)) : null);
   let latest = { status: 'idle' };
   const show = (u) => {
     latest = u;
@@ -163,6 +203,7 @@ async function demo() {
   view.setUpdate({ status: 'found', lyrics: { sync: 'line', lines: text.map((t, i) => ({ start_ms: i * 3500, end_ms: (i + 1) * 3500, text: t, words: [] })) } });
   styleLyrics = () => view.restyle();
   const t0 = performance.now() - 4000;
+  songProgress = () => ((performance.now() - t0) % (text.length * 3500)) / (text.length * 3500);
   const step = () => view.tick((performance.now() - t0) % (text.length * 3500));
   step(); setInterval(step, 200);
   const cover = new URLSearchParams(location.search).get('cover');
