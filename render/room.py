@@ -632,8 +632,10 @@ def arm_frames(cols=8):
 if not (GLASS_ONLY or DRAFT):
     for o in ARM: o.hide_render = True
 if not GLASS_ONLY: render('plate.png')
+if '--plate-only' in args:
+    sys.exit(0)
 ARM_LAYOUT = None
-if not (GLASS_ONLY or DRAFT):
+if not (GLASS_ONLY or DRAFT or '--plate-only' in args):
     ARM_LAYOUT = arm_frames()
     for o in ARM: o.hide_render = True
 if DRAFT: sys.exit(0)

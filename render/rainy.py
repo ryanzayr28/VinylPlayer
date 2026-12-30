@@ -116,12 +116,12 @@ box('shelf', (wall_len(640, SY), .36, wall_len(40, SY)), (wp(230, 130, SY) + Vec
 x = -30
 cols = [(.018, .020, .022), (.050, .016, .010), (.020, .032, .026), (.012, .016, .034), (.085, .060, .032), (.028, .012, .010)]
 while x < 268:
-    w = pr.uniform(15, 31); top = pr.uniform(-25, 30); y = SY + .08 + pr.uniform(0, .04)
+    w = pr.uniform(15, 31); book_top = pr.uniform(-25, 30); y = SY + .08 + pr.uniform(0, .04)
     m = grainy('spine', pr.choice(cols), .5, 220, .2)
-    bar_h = 108 - top
-    c = wp(x + w / 2, top + bar_h / 2, y)
+    bar_h = 108 - book_top
+    c = wp(x + w / 2, book_top + bar_h / 2, y)
     box('shelf book', (wall_len(w - 2, y), .2, wall_len(bar_h, y)), c + Vector((0, .1, 0)), m, bevel=.008)
-    for band in (top + 12, 108 - 16):
+    for band in (book_top + 12, 108 - 16):
         box('band', (wall_len(w - 4, y), .006, wall_len(3, y)), wp(x + w / 2, band, y - .004), M_BRASS, bevel=0)
     x += w
 # cactus in a clay pot, and a glass lantern
@@ -206,12 +206,12 @@ TW, TD = .93, .5
 box('tray', (TW, TD, .025), t0 + Vector((0, 0, .0125)), M_RAIL, bevel=.006)
 for sx, sy, ox_, oy_ in ((TW, .03, 0, TD / 2), (TW, .03, 0, -TD / 2), (.03, TD, TW / 2, 0), (.03, TD, -TW / 2, 0)):
     box('lip', (sx, sy, .06), t0 + Vector((ox_, oy_, .03)), M_RAIL, bevel=.008)
-box('note pages', (.50, .33, .05), t0 + Vector((-.09, 0, .055)), M_PAPER, bevel=.004, rot=(0, 0, .08))
-box('note cover', (.53, .35, .018), t0 + Vector((-.09, 0, .09)), M_LEATHER, bevel=.008, rot=(0, 0, .08))
-box('strap', (.17, .045, .012), t0 + Vector((.11, .0, .103)), M_LEATHER, bevel=.004, rot=(0, 0, .08))
-cyl('stud', .018, .008, t0 + Vector((.05, -.004, .108)), M_BRASS)
-tube('pen', [t0 + Vector((.27, .13, .055)), t0 + Vector((.35, -.15, .055))], .017, M_BLACK, smooth=False)
-tube('pen clip', [t0 + Vector((.283, .085, .072)), t0 + Vector((.305, .01, .072))], .004, M_CHROME, smooth=False)
+box('note pages', (.50, .33, .05), t0 + Vector((-.09, 0, .05)), M_PAPER, bevel=.004, rot=(0, 0, .08))
+box('note cover', (.53, .35, .018), t0 + Vector((-.09, 0, .084)), M_LEATHER, bevel=.008, rot=(0, 0, .08))
+box('strap', (.17, .045, .012), t0 + Vector((.11, .0, .097)), M_LEATHER, bevel=.004, rot=(0, 0, .08))
+cyl('stud', .018, .008, t0 + Vector((.05, -.004, .102)), M_BRASS)
+tube('pen', [t0 + Vector((.27, .13, .042)), t0 + Vector((.35, -.15, .042))], .017, M_BLACK, smooth=False)
+tube('pen clip', [t0 + Vector((.283, .085, .058)), t0 + Vector((.305, .01, .058))], .004, M_CHROME, smooth=False)
 
 # ---------------------------------------------------------------- out-of-focus foreground: a plant and a chair back
 M_DARKLEAF = grainy('near leaf', (.022, .058, .017), .38, 60, .2)

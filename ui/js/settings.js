@@ -51,11 +51,42 @@ function changeRoom(next) {
   write('vp.rooms', rooms);
   return { ...pick(DEFAULTS, OWN), ...(rooms[next] ? pick(clean(rooms[next]), OWN) : pick(settings, LETTERING)) };
 }
-export function update(patch) {
-  if (patch.room && patch.room !== settings.room) patch = { ...changeRoom(patch.room), ...patch };
+export function update(patch, { save = true } = {}) {
+  const moved = patch.room && patch.room !== settings.room;
+  if (moved) patch = { ...changeRoom(patch.room), ...patch };
   Object.assign(settings, patch);
   write('vp.settings', settings);
+  // Entering a room is not an edit to its preset.
+  if (save && !moved && LOOK.some((k) => k in patch)) autosave();
   listeners.forEach((fn) => fn(settings, patch));
+}
+
+// Presets save themselves: each room remembers which preset it is on, and every change to the look (moving the
+// lyrics included) or to the posters and stickers is written over that preset, for that room.
+const FIRST = 'Original Reference';
+const active = read('vp.active', {});     // room -> preset name
+const saved = read('vp.saved', {});       // room -> preset name -> { look, decor }
+const userPresets = () => read('vp.presets', {});
+const exists = (name) => Object.hasOwn(BUILT_IN, name) || Object.hasOwn(userPresets(), name);
+const activeName = () => (exists(active[settings.room]) ? active[settings.room] : FIRST);
+let decorHook = null;                     // set by decor.js: { snapshot(), restore(layout) }
+export const connectDecor = (hook) => { decorHook = hook; };
+export function autosave() {
+  const entry = ((saved[settings.room] ||= {})[activeName()] ||= {});
+  entry.look = pick(settings, LOOK);
+  if (decorHook) entry.decor = decorHook.snapshot();
+  write('vp.saved', saved);
+}
+const setActive = (name) => { active[settings.room] = name; write('vp.active', active); };
+/** A preset as it was made, before any changes saved over it. */
+const original = (name) => pick({ ...DEFAULTS, ...(Object.hasOwn(BUILT_IN, name) ? BUILT_IN[name] : clean(userPresets()[name])) }, LOOK);
+/** Show a preset in the current room, as it was last left there. */
+function openPreset(name) {
+  setActive(name);
+  const entry = saved[settings.room]?.[name];
+  update({ ...original(name), ...pick(clean(entry?.look), LOOK) }, { save: false });
+  if (entry?.decor) decorHook?.restore(entry.decor);
+  autosave();
 }
 
 /** Glow and word-animation choices as GlassLyrics has them. */
@@ -107,7 +138,9 @@ export function buildPanel(panel, { importGlass, close, extra }) {
   const h = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const button = (text, onclick) => h('button', { type: 'button', textContent: text, onclick });
   const inputs = {};
+  const presets = h('select');
   const refresh = () => {
+    presets.value = activeName();
     for (const [k, i] of Object.entries(inputs)) {
       if (i.type === 'checkbox') i.checked = settings[k];
       else {
@@ -127,40 +160,40 @@ export function buildPanel(panel, { importGlass, close, extra }) {
       return h('label', {}, label, input);
     })];
 
-  const presets = h('select');
-  const userPresets = () => read('vp.presets', {});
-  const fillPresets = (selected) => {
+  const fillPresets = () => {
     presets.replaceChildren(...[...Object.keys(BUILT_IN), ...Object.keys(userPresets())].map((n) => new Option(n, n)));
-    if (selected) presets.value = selected;
+    presets.value = activeName();
   };
-  const load = () => {
+  presets.onchange = () => {
     const name = presets.value;
-    const values = Object.hasOwn(BUILT_IN, name) ? { ...DEFAULTS, ...BUILT_IN[name] } : { ...DEFAULTS, ...clean(userPresets()[name]) };
-    update(Object.fromEntries(LOOK.map((k) => [k, values[k]])));
+    autosave();           // the preset being left keeps what is on screen
+    openPreset(name);
   };
-  const chosen = {};   // the preset shown for each room
-  let shownRoom = settings.room;
-  presets.onchange = () => { chosen[settings.room] = presets.value; load(); };
-  onChange(() => {
-    if (settings.room === shownRoom) return;
-    shownRoom = settings.room;
-    presets.value = chosen[shownRoom] ?? Object.keys(BUILT_IN)[0];
-  });
   const nameBox = h('input', { type: 'text', placeholder: 'Preset name', maxLength: 40 });
-  const isMine = () => Object.hasOwn(userPresets(), presets.value);
+  const isMine = () => Object.hasOwn(userPresets(), activeName());
   const note = h('small');
-  const store = (name, values, drop) => {
-    const all = userPresets();
-    if (drop) delete all[drop];
-    if (name) all[name] = values;
-    write('vp.presets', all); fillPresets(name); nameBox.value = ''; note.textContent = '';
-  };
   const named = () => {
     const n = nameBox.value.trim();
     if (!n || Object.hasOwn(BUILT_IN, n) || n === '__proto__') { note.textContent = 'Type a new name first.'; return null; }
     return n;
   };
-  const current = () => Object.fromEntries(LOOK.map((k) => [k, settings[k]]));
+  /** Add or remove a preset, carrying what each room has saved under it. `from` renames; no `name` deletes. */
+  const store = (name, values, from) => {
+    const all = userPresets();
+    if (from) delete all[from];
+    if (name) all[name] = values;
+    write('vp.presets', all);
+    for (const room of new Set([...Object.keys(saved), ...Object.keys(active)])) {
+      const mine = (saved[room] ||= {});
+      if (name) delete mine[name];
+      if (from && name && mine[from]) mine[name] = mine[from];
+      if (from) delete mine[from];
+      if (from && active[room] === from) active[room] = name || FIRST;
+    }
+    write('vp.saved', saved); write('vp.active', active);
+    nameBox.value = ''; note.textContent = '';
+  };
+  const addCopy = (name) => { store(name, pick(settings, LOOK)); setActive(name); autosave(); fillPresets(); };
   fillPresets();
 
   panel.replaceChildren(
@@ -168,10 +201,25 @@ export function buildPanel(panel, { importGlass, close, extra }) {
     ...group(CONTROLS[0]),
     h('h3', { textContent: 'Presets' }), presets, h('div', { className: 'row' }, nameBox),
     h('div', { className: 'row' },
-      button('Save as new', () => { const n = named(); if (n) store(n, current()); }),
-      button('Rename', () => { const n = named(); if (n && isMine()) store(n, userPresets()[presets.value], presets.value); else if (n) note.textContent = 'Built-in presets cannot be renamed.'; }),
-      button('Duplicate', () => { const from = presets.value; store(`${from} copy`, isMine() ? userPresets()[from] : { ...DEFAULTS, ...BUILT_IN[from] }); }),
-      button('Delete', () => { if (isMine()) store(null, null, presets.value); else note.textContent = 'Built-in presets cannot be deleted.'; })),
+      button('Save as new', () => { const n = named(); if (n) addCopy(n); }),
+      button('Rename', () => {
+        const n = named();
+        if (!n) return;
+        if (!isMine()) { note.textContent = 'Built-in presets cannot be renamed.'; return; }
+        const from = activeName();
+        if (n !== from) { store(n, userPresets()[from], from); fillPresets(); }
+      }),
+      button('Duplicate', () => addCopy(`${activeName()} copy`)),
+      button('Delete', () => {
+        if (!isMine()) { note.textContent = 'Built-in presets cannot be deleted.'; return; }
+        store(null, null, activeName()); openPreset(activeName()); fillPresets();
+      }),
+      button('Restore original', () => {
+        delete saved[settings.room]?.[activeName()];
+        update(original(activeName()), { save: false });
+        autosave();
+      })),
+    h('small', { textContent: 'Changes to the lyrics, the look and your stickers are saved to the chosen preset automatically.' }),
     note,
     extra,
     ...CONTROLS.slice(1).flatMap(group),
@@ -180,7 +228,7 @@ export function buildPanel(panel, { importGlass, close, extra }) {
       button('Reset to defaults', () => update({ ...DEFAULTS, room: settings.room }))),
   );
   const note2 = h('small');
-  panel.append(note2, h('small', { textContent: 'Each room is a rendered picture, so its furniture and lamps cannot be moved here. Each room keeps its own settings, posters and stickers; saved presets can be used in either room.' }));
+  panel.append(note2, h('small', { textContent: 'Each room is a rendered picture, so its furniture and lamps cannot be moved here. Each room keeps its own settings, posters and stickers; saved presets can be used in either room, each keeping its own changes.' }));
   refresh();
   onChange(refresh);
 }

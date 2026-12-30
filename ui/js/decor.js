@@ -1,5 +1,6 @@
 // The user's own decorations: posters and stickers that can be dragged, resized and rotated. Positions are fractions of the 16:9 scene. Stored in IndexedDB (images are too big
 // for web storage). The pictures themselves are drawn by scene.js, so they are lit by the room.
+import { settings, autosave, connectDecor } from './settings.js';
 const W = 1920, H = 1080;
 const LAMP = { x: .85, y: .4 };          // shadows fall away from the lamp
 const SHADOW = .7;
@@ -80,7 +81,22 @@ export async function createDecor({ room, stage, onEdit }) {
   stage.append(layer); document.body.append(tools);
   let editing = false, selected = null;
   const find = () => state.items.find((i) => i.id === selected);
-  const changed = () => { save(); drawItems(); place(); };
+  const changed = () => { save(); autosave(); drawItems(); place(); };
+  // Presets remember where each picture sits (the images themselves stay here), in the room being set up.
+  const PLACE = ['x', 'y', 'w', 'rot', 'opacity', 'shadow', 'front'];
+  connectDecor({
+    snapshot: () => state.items.filter((i) => i.room === settings.room).map((i) => Object.fromEntries(['id', ...PLACE].map((k) => [k, i[k]]))),
+    restore(layout) {
+      const order = new Map(layout.map((p, n) => [p.id, n]));
+      for (const i of state.items) {
+        const p = layout[order.get(i.id)];
+        if (p) for (const k of PLACE) if (typeof p[k] === typeof i[k]) i[k] = p[k];
+      }
+      // Stacking order as saved; pictures added since stay on top.
+      state.items.sort((a, b) => (order.get(a.id) ?? layout.length) - (order.get(b.id) ?? layout.length));
+      save(); boxes(); drawItems();
+    },
+  });
 
   function place() {
     for (const box of layer.children) {
@@ -141,7 +157,10 @@ export async function createDecor({ room, stage, onEdit }) {
       else { i.x = clamp(start.x + (m.clientX - start.mx) / r.width, 0, 1); i.y = clamp(start.y + (m.clientY - start.my) / r.height, 0, 1); }
       place(); drawItems();
     };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); save(); toolbar(); };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); save(); toolbar();
+      if (i.x !== start.x || i.y !== start.y || i.w !== start.w || i.rot !== start.rot) autosave();
+    };
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   });
   addEventListener('keydown', (e) => {
