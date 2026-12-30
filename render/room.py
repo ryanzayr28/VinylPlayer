@@ -10,6 +10,9 @@ args = sys.argv[1:]
 OUT = args[0]
 opt = lambda k, d: int(args[args.index(k) + 1]) if k in args else d
 WIDTH, SAMPLES, DRAFT = opt('--width', 1800), opt('--samples', 220), '--draft' in args
+THEME = args[args.index('--theme') + 1] if '--theme' in args else 'warm'
+RAINY = THEME == 'rainy'
+shade = None
 random.seed(4); rng = np.random.default_rng(4)
 
 F, HOR, H, CAM_Y, WALL_Y = 600.0, -80.0, 2.77, -6.0, 0.5
@@ -231,10 +234,13 @@ def quad(name, corners, material):
 
 # ---------------------------------------------------------------- room
 box('wall', (16, .2, 10), (0, WALL_Y + .1, 1.5), M_WALL, bevel=0)
+if RAINY:   # darker, polished desk that catches the lamps
+    M_TABLE = wood('desk', (.010, .0028, .0012), (.045, .012, .004), (.12, .036, .011), coat=.7, rough=(.16, .3))
 box('table', (13, 3.2, .2), (0, WALL_Y - 1.62, -.1), M_TABLE, bevel=.018)
 
 # album sleeve on its ledge (the cover face is re-textured live by the app)
 size = 1.1; base = on_table(94, 250)
+base_sleeve = base.copy()
 tilt, yaw = math.radians(-5), math.radians(7)    # turned a little towards the camera
 from mathutils import Euler
 R = Euler((tilt, 0, yaw)).to_matrix()
@@ -326,44 +332,6 @@ for i, u in enumerate((327, 338)):
     p = Vector((tc.x + (.57 if i == 0 else .64), tc.y - .42, DECK))
     cyl('button', .019, .016, p, M_ALU, bevel=.004, steps=40)
 
-# magazines: page blocks with covers
-for i, (col, w, dp, rz, dx, dy) in enumerate([((.07, .13, .15), .9, .6, .12, .01, .01), ((.42, .31, .17), .87, .57, -.05, -.02, -.01), (None, .83, .54, .075, .015, 0)]):
-    c = on_table(389, 224); z = .006 + i * .04
-    Rm = Euler((0, 0, rz)).to_matrix(); c = c + Vector((dx, dy, 0))
-    box('pages', (w - .014, dp - .012, .032), c + Vector((0, 0, z + .016)), M_PAPER, bevel=.004, rot=(0, 0, rz))
-    cm = image_mat('mag cover', MAG, .4, .25) if col is None else grainy('mag', col, .42, 200, .08, Coat_Weight=.25)
-    box('back', (w, dp, .004), c + Vector((0, 0, z - .001)), cm, bevel=.0015, rot=(0, 0, rz))
-    if col is None:
-        quad('mag top', [c + Rm @ Vector((sx * w / 2, sy * dp / 2, 0)) + Vector((0, 0, z + .035)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]], cm)
-    else:
-        box('front', (w, dp, .004), c + Vector((0, 0, z + .034)), cm, bevel=.0015, rot=(0, 0, rz))
-
-txt = bpy.data.curves.new('title', 'FONT'); txt.body = 'LATE NIGHT NOTES'; txt.size = .066; txt.align_x = 'CENTER'; txt.align_y = 'CENTER'
-to = link(bpy.data.objects.new('title', txt)); to.data.materials.append(M_PAPER)
-tp = on_table(389, 224) + Vector((.015, 0, 0))
-to.location = tp + Euler((0, 0, .075)).to_matrix() @ Vector((0, .175, 0)) + Vector((0, 0, .124)); to.rotation_euler = (0, 0, .075)
-
-# lamp: turned brass base, socket, ribbed glass, coiled filament
-lb = on_table(412, 192); lb.z = 0
-lathe('lamp base', [(0, 0), (.155, 0), (.16, .012), (.158, .03), (.135, .042), (.128, .055), (.075, .082), (.04, .11), (.028, .15),
-                    (.028, .215), (.045, .228), (.045, .24), (.03, .25), (.03, .27), (.066, .285), (.072, .36), (.078, .372), (.06, .38), (0, .38)], lb, M_BRASS, 120)
-glass = mat('glass', (1, .80, .42), .035, Transmission_Weight=1.0, IOR=1.46)
-prof = [(.082, .375), (.1, .41), (.17, .49), (.212, .6), (.225, .74), (.213, .88), (.175, .98), (.11, 1.045), (.045, 1.07), (.001, 1.075)]
-shade = lathe('shade', prof, lb, glass, 384, ribs=44, rib_depth=.03)
-sm = shade.modifiers.new('thick', 'SOLIDIFY'); sm.thickness = .007
-shade.visible_shadow = False
-BULB = lb + Vector((0, 0, .66))
-filament = mat('filament', (0, 0, 0), .5, Emission_Color=(1, .48, .09, 1), Emission_Strength=80.0)
-for j, a0 in enumerate((0, math.pi / 2, math.pi, 3 * math.pi / 2)):
-    ox, oy = .045 * math.cos(a0 + .6), .045 * math.sin(a0 + .6)
-    pts = [lb + Vector((ox + .011 * math.cos(t * 2 * math.pi * 20), oy + .011 * math.sin(t * 2 * math.pi * 20), .53 + .28 * t)) for t in np.linspace(0, 1, 500)]
-    f = tube('filament', pts, .0022, filament, smooth=False); f.visible_shadow = False
-    tube('lead', [lb + Vector((0, 0, .38)), lb + Vector((ox * .5, oy * .5, .47)), pts[0]], .0022, M_BRASS)
-tube('glass stem', [lb + Vector((0, 0, .38)), lb + Vector((0, 0, .8))], .006, M_BRASS, smooth=False).visible_shadow = False
-cord = [lb + Vector((.11, .04, .012)), lb + Vector((.3, .1, .009)), lb + Vector((.55, -.02, .009)), lb + Vector((.95, .06, .009))]
-tube('cord', cord, .009, M_BLACK)
-
-# ---------------------------------------------------------------- trailing plant on a hanging pot, over two books
 M_LEAF = [grainy(f'leaf{i}', c, .42, 60, .25, Coat_Weight=.25) for i, c in enumerate([(.030, .085, .018), (.055, .125, .022), (.018, .052, .016)])]
 M_STEM = grainy('stem', (.055, .06, .018), .6, 80, .2)
 M_TERRA = grainy('terracotta', (.21, .075, .032), .7, 70, .5)
@@ -377,38 +345,77 @@ def leaf(p, s, rz, rx, ry, m):
     o = link(bpy.data.objects.new('leaf', me)); o.location = p; o.rotation_euler = (rx, ry, rz)
     return finish(o, m)
 
-pr = random.Random(21)
-pot = on_wall(3, 66, .25)
-lathe('pot', [(0, -.11), (.085, -.11), (.105, -.07), (.135, .07), (.148, .075), (.148, .105), (.122, .105), (.115, .08), (0, .08)], pot, M_TERRA, 80, bevel=.006)
-hook = pot + Vector((0, .1, .62))
-cyl('wall peg', .018, .14, hook + Vector((0, 0, -.02)), M_BRASS)
-for a in (math.pi * 1.5, math.pi * .17, math.pi * .83):
-    rim = pot + Vector((.147 * math.cos(a), .147 * math.sin(a), .09))
-    tube('cord', [hook, rim, pot + Vector((0, 0, -.15))], .0065, M_JUTE, smooth=False)
+if THEME == 'warm':
+    # magazines: page blocks with covers
+    for i, (col, w, dp, rz, dx, dy) in enumerate([((.07, .13, .15), .9, .6, .12, .01, .01), ((.42, .31, .17), .87, .57, -.05, -.02, -.01), (None, .83, .54, .075, .015, 0)]):
+        c = on_table(389, 224); z = .006 + i * .04
+        Rm = Euler((0, 0, rz)).to_matrix(); c = c + Vector((dx, dy, 0))
+        box('pages', (w - .014, dp - .012, .032), c + Vector((0, 0, z + .016)), M_PAPER, bevel=.004, rot=(0, 0, rz))
+        cm = image_mat('mag cover', MAG, .4, .25) if col is None else grainy('mag', col, .42, 200, .08, Coat_Weight=.25)
+        box('back', (w, dp, .004), c + Vector((0, 0, z - .001)), cm, bevel=.0015, rot=(0, 0, rz))
+        if col is None:
+            quad('mag top', [c + Rm @ Vector((sx * w / 2, sy * dp / 2, 0)) + Vector((0, 0, z + .035)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]], cm)
+        else:
+            box('front', (w, dp, .004), c + Vector((0, 0, z + .034)), cm, bevel=.0015, rot=(0, 0, rz))
 
-def leaves_at(p, size, spread):
-    leaf(p + Vector((pr.uniform(-spread, spread), pr.uniform(-.035, .02), pr.uniform(-spread, spread))), size * pr.uniform(.75, 1.2),
-         pr.uniform(-.8, .8), pr.uniform(-.7, .35), pr.uniform(-2.6, 2.6), M_LEAF[pr.randrange(3)])
-for _ in range(95):   # crown of the plant
-    a, rr = pr.uniform(0, 2 * math.pi), pr.uniform(0, .17)
-    leaves_at(pot + Vector((rr * math.cos(a) * 1.25, rr * math.sin(a) * .8 - .02, .13 + pr.uniform(0, .13) * (1 - rr * 3))), .09, .03)
-for j, (dx, length) in enumerate([(-.19, .82), (-.11, 1.15), (-.03, .55), (.07, .98), (.14, .70), (.19, .40), (-.15, .42), (.02, .86)]):
-    start = pot + Vector((dx * .7, -.1 - .02 * (j % 3), .1))
-    pts = [start, pot + Vector((dx * 1.15, -.17 - .015 * (j % 3), .03))]
-    for i in range(1, 6):
-        t = i / 5
-        pts.append(pot + Vector((dx * 1.2 + pr.uniform(-.045, .045), -.17 + pr.uniform(-.03, .03), .03 - length * t)))
-    pts = [Vector((p.x, p.y, max(p.z, .2))) for p in pts]
-    tube('vine', pts, .0045, M_STEM)
-    for a, b in zip(pts[1:], pts[2:]):
-        for i in range(4):
-            leaves_at(a.lerp(b, (i + .5) / 4), .072, .032)
-bk = on_table(10, 192); bk.z = 0
-for i, (col, w, dp, rz) in enumerate([((.20, .055, .030), .52, .34, .10), ((.045, .075, .075), .46, .31, -.08)]):
-    z = i * .072
-    box('book pages', (w - .02, dp - .02, .052), bk + Vector((.008, 0, z + .036)), M_PAPER, bevel=.003, rot=(0, 0, rz))
-    for dz in (.006, .066):
-        box('book board', (w, dp, .012), bk + Vector((0, 0, z + dz)), grainy('book', col, .55, 220, .2), bevel=.004, rot=(0, 0, rz))
+    txt = bpy.data.curves.new('title', 'FONT'); txt.body = 'LATE NIGHT NOTES'; txt.size = .066; txt.align_x = 'CENTER'; txt.align_y = 'CENTER'
+    to = link(bpy.data.objects.new('title', txt)); to.data.materials.append(M_PAPER)
+    tp = on_table(389, 224) + Vector((.015, 0, 0))
+    to.location = tp + Euler((0, 0, .075)).to_matrix() @ Vector((0, .175, 0)) + Vector((0, 0, .124)); to.rotation_euler = (0, 0, .075)
+
+    # lamp: turned brass base, socket, ribbed glass, coiled filament
+    lb = on_table(412, 192); lb.z = 0
+    lathe('lamp base', [(0, 0), (.155, 0), (.16, .012), (.158, .03), (.135, .042), (.128, .055), (.075, .082), (.04, .11), (.028, .15),
+                        (.028, .215), (.045, .228), (.045, .24), (.03, .25), (.03, .27), (.066, .285), (.072, .36), (.078, .372), (.06, .38), (0, .38)], lb, M_BRASS, 120)
+    glass = mat('glass', (1, .80, .42), .035, Transmission_Weight=1.0, IOR=1.46)
+    prof = [(.082, .375), (.1, .41), (.17, .49), (.212, .6), (.225, .74), (.213, .88), (.175, .98), (.11, 1.045), (.045, 1.07), (.001, 1.075)]
+    shade = lathe('shade', prof, lb, glass, 384, ribs=44, rib_depth=.03)
+    sm = shade.modifiers.new('thick', 'SOLIDIFY'); sm.thickness = .007
+    shade.visible_shadow = False
+    BULB = lb + Vector((0, 0, .66))
+    filament = mat('filament', (0, 0, 0), .5, Emission_Color=(1, .48, .09, 1), Emission_Strength=80.0)
+    for j, a0 in enumerate((0, math.pi / 2, math.pi, 3 * math.pi / 2)):
+        ox, oy = .045 * math.cos(a0 + .6), .045 * math.sin(a0 + .6)
+        pts = [lb + Vector((ox + .011 * math.cos(t * 2 * math.pi * 20), oy + .011 * math.sin(t * 2 * math.pi * 20), .53 + .28 * t)) for t in np.linspace(0, 1, 500)]
+        f = tube('filament', pts, .0022, filament, smooth=False); f.visible_shadow = False
+        tube('lead', [lb + Vector((0, 0, .38)), lb + Vector((ox * .5, oy * .5, .47)), pts[0]], .0022, M_BRASS)
+    tube('glass stem', [lb + Vector((0, 0, .38)), lb + Vector((0, 0, .8))], .006, M_BRASS, smooth=False).visible_shadow = False
+    cord = [lb + Vector((.11, .04, .012)), lb + Vector((.3, .1, .009)), lb + Vector((.55, -.02, .009)), lb + Vector((.95, .06, .009))]
+    tube('cord', cord, .009, M_BLACK)
+
+    # ---------------------------------------------------------------- trailing plant on a hanging pot, over two books
+    pr = random.Random(21)
+    pot = on_wall(3, 66, .25)
+    lathe('pot', [(0, -.11), (.085, -.11), (.105, -.07), (.135, .07), (.148, .075), (.148, .105), (.122, .105), (.115, .08), (0, .08)], pot, M_TERRA, 80, bevel=.006)
+    hook = pot + Vector((0, .1, .62))
+    cyl('wall peg', .018, .14, hook + Vector((0, 0, -.02)), M_BRASS)
+    for a in (math.pi * 1.5, math.pi * .17, math.pi * .83):
+        rim = pot + Vector((.147 * math.cos(a), .147 * math.sin(a), .09))
+        tube('cord', [hook, rim, pot + Vector((0, 0, -.15))], .0065, M_JUTE, smooth=False)
+
+    def leaves_at(p, size, spread):
+        leaf(p + Vector((pr.uniform(-spread, spread), pr.uniform(-.035, .02), pr.uniform(-spread, spread))), size * pr.uniform(.75, 1.2),
+             pr.uniform(-.8, .8), pr.uniform(-.7, .35), pr.uniform(-2.6, 2.6), M_LEAF[pr.randrange(3)])
+    for _ in range(95):   # crown of the plant
+        a, rr = pr.uniform(0, 2 * math.pi), pr.uniform(0, .17)
+        leaves_at(pot + Vector((rr * math.cos(a) * 1.25, rr * math.sin(a) * .8 - .02, .13 + pr.uniform(0, .13) * (1 - rr * 3))), .09, .03)
+    for j, (dx, length) in enumerate([(-.19, .82), (-.11, 1.15), (-.03, .55), (.07, .98), (.14, .70), (.19, .40), (-.15, .42), (.02, .86)]):
+        start = pot + Vector((dx * .7, -.1 - .02 * (j % 3), .1))
+        pts = [start, pot + Vector((dx * 1.15, -.17 - .015 * (j % 3), .03))]
+        for i in range(1, 6):
+            t = i / 5
+            pts.append(pot + Vector((dx * 1.2 + pr.uniform(-.045, .045), -.17 + pr.uniform(-.03, .03), .03 - length * t)))
+        pts = [Vector((p.x, p.y, max(p.z, .2))) for p in pts]
+        tube('vine', pts, .0045, M_STEM)
+        for a, b in zip(pts[1:], pts[2:]):
+            for i in range(4):
+                leaves_at(a.lerp(b, (i + .5) / 4), .072, .032)
+    bk = on_table(10, 192); bk.z = 0
+    for i, (col, w, dp, rz) in enumerate([((.20, .055, .030), .52, .34, .10), ((.045, .075, .075), .46, .31, -.08)]):
+        z = i * .072
+        box('book pages', (w - .02, dp - .02, .052), bk + Vector((.008, 0, z + .036)), M_PAPER, bevel=.003, rot=(0, 0, rz))
+        for dz in (.006, .066):
+            box('book board', (w, dp, .012), bk + Vector((0, 0, z + dz)), grainy('book', col, .55, 220, .2), bevel=.004, rot=(0, 0, rz))
 
 # ---------------------------------------------------------------- sunburst electric guitar on a wall hanger (no brand)
 def spline(points, steps=8):
@@ -422,7 +429,7 @@ def spline(points, steps=8):
     return out
 
 GW = .60                                    # body width; everything below is in body widths
-g0 = on_wall(483, 171, WALL_Y - .1)         # bottom of the body, on the centre line
+g0 = on_wall(487 if RAINY else 483, 171, WALL_Y - .1)         # bottom of the body, on the centre line
 def gpt(x, z, depth=0.0): return g0 + Vector((x * GW, -depth * GW, z * GW))
 
 def slab(name, outline, front, thick, material, bevel=.008, uv_box=None):
@@ -455,7 +462,7 @@ def sunburst():
     img *= (.86 + .28 * fbm(h, w, 2)[..., None]) * (1 + .09 * np.sin(x * 150 + fbm(h, w, 3) * 14))[..., None]
     return save_png('guitar_art', img)
 
-M_BURST = image_mat('sunburst', sunburst(), .16, .7)
+M_BURST = mat('black lacquer', (.006, .006, .007), .12, Coat_Weight=.8) if RAINY else image_mat('sunburst', sunburst(), .16, .7)
 M_GUARD = grainy('pickguard', (.66, .60, .45), .24, 200, .05, Coat_Weight=.4)
 M_MAPLE = wood('maple', (.20, .085, .022), (.38, .19, .052), (.55, .31, .10), 3.0, coat=.5, rough=(.16, .3))
 M_ROSE = wood('rosewood', (.012, .005, .003), (.035, .015, .007), (.075, .032, .014), 4.0, coat=.1)
@@ -503,21 +510,24 @@ for sx in (-1, 1):
     tube('hanger', [gpt(0, 2.40, -.09), gpt(sx * .12, 2.42, .05), gpt(sx * .11, 2.46, .22)], .018 * GW, M_BLACK)
 
 # ---------------------------------------------------------------- clear dust cover, standing open on its hinges
-M_ACRYLIC = mat('acrylic', (.93, .96, .97), .02, Transmission_Weight=1.0, IOR=1.49)
-LID_W, LID_D, LID_H, T = 1.38, 1.0, .11, .012
-hinge = Vector((tc.x, tc.y + .475, .19))
-tip_ = math.radians(-2)                     # leaning a hair forward, clear of the wall
-Rl = Euler((tip_, 0, 0)).to_matrix()
-def lid_part(name, size, local, m=M_ACRYLIC):
-    o = box(name, size, hinge + Rl @ Vector(local), m, bevel=.004, rot=(tip_, 0, 0))
-    o.visible_shadow = False
-    return o
-LID = [lid_part('lid top', (LID_W, T, LID_D), (0, LID_H, LID_D / 2)),
-       lid_part('lid front', (LID_W, LID_H, T), (0, LID_H / 2, LID_D)),
-       lid_part('lid left', (T, LID_H, LID_D), (-LID_W / 2, LID_H / 2, LID_D / 2)),
-       lid_part('lid right', (T, LID_H, LID_D), (LID_W / 2, LID_H / 2, LID_D / 2))]
-for sx in (-.45, .45):
-    cyl('hinge', .022, .06, hinge + Vector((sx, .005, -.04)), M_CHROME)
+M_ACRYLIC = None
+LID = []
+if THEME == 'warm':
+    M_ACRYLIC = mat('acrylic', (.93, .96, .97), .02, Transmission_Weight=1.0, IOR=1.49)
+    LID_W, LID_D, LID_H, T = 1.38, 1.0, .11, .012
+    hinge = Vector((tc.x, tc.y + .475, .19))
+    tip_ = math.radians(-2)                     # leaning a hair forward, clear of the wall
+    Rl = Euler((tip_, 0, 0)).to_matrix()
+    def lid_part(name, size, local, m=M_ACRYLIC):
+        o = box(name, size, hinge + Rl @ Vector(local), m, bevel=.004, rot=(tip_, 0, 0))
+        o.visible_shadow = False
+        return o
+    LID = [lid_part('lid top', (LID_W, T, LID_D), (0, LID_H, LID_D / 2)),
+           lid_part('lid front', (LID_W, LID_H, T), (0, LID_H / 2, LID_D)),
+           lid_part('lid left', (T, LID_H, LID_D), (-LID_W / 2, LID_H / 2, LID_D / 2)),
+           lid_part('lid right', (T, LID_H, LID_D), (LID_W / 2, LID_H / 2, LID_D / 2))]
+    for sx in (-.45, .45):
+        cyl('hinge', .022, .06, hinge + Vector((sx, .005, -.04)), M_CHROME)
 
 # ---------------------------------------------------------------- light
 def light(kind, loc, color, energy, **kw):
@@ -529,20 +539,24 @@ def light(kind, loc, color, energy, **kw):
 def aim(o, target):
     o.rotation_euler = (Vector(target) - o.location).to_track_quat('-Z', 'Y').to_euler()
 
-lamp = light('POINT', BULB, (1.0, .46, .075), 50, shadow_soft_size=.075); lamp.visible_camera = False
-key = light('AREA', (-3.0, -3.4, 3.7), (1.0, .72, .50), 52, size=1.5); aim(key, (-.3, 0, .4))
-fill = light('AREA', (2.0, -5.0, 2.2), (.75, .62, .60), 9, size=4.0); aim(fill, (0, 0, .5))
-card_light = light('AREA', (-2.9, -2.6, 1.2), (1.0, .78, .6), 9, size=1.2); aim(card_light, (-1.3, -.1, .6))
+if THEME == 'warm':
+    lamp = light('POINT', BULB, (1.0, .46, .075), 50, shadow_soft_size=.075); lamp.visible_camera = False
+    key = light('AREA', (-3.0, -3.4, 3.7), (1.0, .72, .50), 52, size=1.5); aim(key, (-.3, 0, .4))
+    fill = light('AREA', (2.0, -5.0, 2.2), (.75, .62, .60), 9, size=4.0); aim(fill, (0, 0, .5))
+    card_light = light('AREA', (-2.9, -2.6, 1.2), (1.0, .78, .6), 9, size=1.2); aim(card_light, (-1.3, -.1, .6))
 
-wash = light('AREA', (-2.8, -1.7, 3.1), (1.0, .70, .47), 15, size=1.3); aim(wash, (-1.35, .5, 1.6))
-behind = Vector((base.x - size / 2 + .05, base.y + .17, .40))
-glow_l = light('AREA', behind, (1.0, .31, .03), 42, shape='RECTANGLE', size=.16, size_y=.7)
-aim(glow_l, behind + Vector((-1.0, .45, -.04))); glow_l.visible_camera = False
-# the pool it throws on the wall beside the sleeve
-spill = light('POINT', Vector((base.x - size / 2 - .22, WALL_Y - .2, .42)), (1.0, .31, .03), 26, shadow_soft_size=.16)
-spill.visible_camera = False
+    wash = light('AREA', (-2.8, -1.7, 3.1), (1.0, .70, .47), 15, size=1.3); aim(wash, (-1.35, .5, 1.6))
+    behind = Vector((base.x - size / 2 + .05, base.y + .17, .40))
+    glow_l = light('AREA', behind, (1.0, .31, .03), 42, shape='RECTANGLE', size=.16, size_y=.7)
+    aim(glow_l, behind + Vector((-1.0, .45, -.04))); glow_l.visible_camera = False
+    # the pool it throws on the wall beside the sleeve
+    spill = light('POINT', Vector((base.x - size / 2 - .22, WALL_Y - .2, .42)), (1.0, .31, .03), 26, shadow_soft_size=.16)
+    spill.visible_camera = False
 world = bpy.data.worlds.new('w'); scene.world = world; world.use_nodes = True
 bg = world.node_tree.nodes['Background']; bg.inputs['Color'].default_value = (.16, .085, .05, 1); bg.inputs['Strength'].default_value = .5
+
+if RAINY:
+    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rainy.py')).read())
 
 # ---------------------------------------------------------------- camera and render
 cam = bpy.data.cameras.new('cam'); cam.lens = F * 36 / VIEW_W; cam.sensor_width = 36; cam.sensor_fit = 'HORIZONTAL'
@@ -559,7 +573,7 @@ scene.render.resolution_x, scene.render.resolution_y = WIDTH, WIDTH * 9 // 16
 scene.render.image_settings.file_format = 'PNG'
 scene.view_settings.view_transform = 'AgX'
 scene.view_settings.look = 'AgX - Medium High Contrast'
-scene.view_settings.exposure = .25
+scene.view_settings.exposure = .55 if RAINY else .25
 bpy.context.view_layer.update()
 
 def px(p):
@@ -672,7 +686,8 @@ def add_lid_to_wall_matte():
     lid = Image.open(os.path.join(OUT, 'lid.png')).convert('RGB').getchannel('R')
     Image.merge('RGB', (wall, lid, wall)).save(path)
 
-noglass(); lid_matte()
+if LID:
+    noglass(); lid_matte()
 if GLASS_ONLY:
     add_lid_to_wall_matte(); sys.exit(0)
 
@@ -700,9 +715,16 @@ for o in scene.collection.objects:
     if o.type == 'LIGHT': o.hide_render = True
 cy.samples = 24; cy.use_denoising = False; cy.use_adaptive_sampling = False
 matte('wall.png', {M_WALL: white})          # the lamp shade stays in front of things stuck on the wall
-shade.hide_render = True
+if RAINY:
+    for o in PANES: o.hide_render = True
+    matte('window.png', {M_VIEW: white})    # where rain is animated
+if shade: shade.hide_render = True
 matte('mask.png', {M_COVER: red, M_LABEL: green})
-add_lid_to_wall_matte()
+if LID:
+    add_lid_to_wall_matte()
+else:                                       # no lid in this room: leave the lid channel empty
+    wall = Image.open(os.path.join(OUT, 'wall.png')).convert('RGB').getchannel('R')
+    Image.merge('RGB', (wall, Image.new('L', wall.size), wall)).save(os.path.join(OUT, 'wall.png'))
 
 def homography(dst):
     """Screen (reference px) -> texture uv, for a quad given bottom-left, bottom-right, top-right, top-left."""

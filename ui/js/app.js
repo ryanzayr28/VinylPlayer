@@ -10,6 +10,9 @@ const tauri = window.__TAURI__;
 const room = await createRoom(document.getElementById('room'));
 let view = null, styleLyrics = () => {}, decor = null;
 
+// Where the lyrics sit on each room's wall (percent of the scene), and how big they are there.
+const WALL = { warm: { x: 14, y: 7, width: 1, height: 1, size: 1 }, rainy: { x: 15, y: 15.8, width: .55, height: .68, size: .62 } };
+
 /** Cover the whole window (no black bars) and keep the lyrics inside the visible part. */
 function fit() {
   const s = Math.max(innerWidth / REF_W, innerHeight / REF_H);
@@ -17,12 +20,13 @@ function fit() {
   stage.style.width = `${w}px`; stage.style.height = `${h}px`;
   const cutX = (w - innerWidth) / 2, cutY = (h - innerHeight) / 2;
   const px = (pct, of) => (pct / 100) * of;
+  const at = WALL[settings.room] || WALL.warm;
   // Each line has half a letter of padding on both sides (room for the glow); the box grows to match.
-  const fs = w * 0.0439 * settings.fontSize;
-  lyricsEl.style.left = `${Math.max(cutX + 8, px(14 + settings.x, w)) - fs / 2}px`;
-  lyricsEl.style.top = `${Math.max(cutY + 8, px(7 + settings.y, h))}px`;
-  lyricsEl.style.width = `${px(settings.width, w) + fs}px`;
-  lyricsEl.style.height = `${px(settings.height, h)}px`;
+  const fs = w * 0.0439 * settings.fontSize * at.size;
+  lyricsEl.style.left = `${Math.max(cutX + 8, px(at.x + settings.x, w)) - fs / 2}px`;
+  lyricsEl.style.top = `${Math.max(cutY + 8, px(at.y + settings.y, h))}px`;
+  lyricsEl.style.width = `${px(settings.width * at.width, w) + fs}px`;
+  lyricsEl.style.height = `${px(settings.height * at.height, h)}px`;
   lyricsEl.style.setProperty('--fs', `${fs}px`);
   room.resize(w, h, devicePixelRatio);
   view?.scrollToActive();
@@ -31,13 +35,18 @@ function fit() {
 let playing = false, raf = 0, last = 0;
 let songProgress = () => null; // 0..1 through the song, or null when nothing is loaded
 function frame(t) {
-  const dt = Math.min(.1, (t - last) / 1000); last = t;
+  const dt = Math.min(.1, (t - last) / 1000);
+  const raining = room.weather(t / 1000) && settings.rain > 0;
+  // Rain alone (music paused) is drawn at half rate to go easy on the GPU.
+  if (!playing && raining && dt < .03 && !armMoving) { raf = requestAnimationFrame(frame); return; }
+  last = t;
   if (playing) room.spin(dt);
-  const armMoving = room.stepArm(songProgress(), dt);
+  armMoving = room.stepArm(songProgress(), dt);
   room.render();
-  raf = playing || armMoving ? requestAnimationFrame(frame) : 0;
+  raf = playing || armMoving || raining ? requestAnimationFrame(frame) : 0;
 }
-/** No animation loop at all while paused (once the arm has settled) or hidden. */
+let armMoving = false;
+/** No animation loop at all while hidden, or (in a room without weather) while paused. */
 function animate() {
   if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
 }
@@ -61,6 +70,8 @@ function apply() {
   room.apply(s);
   fit();
   styleLyrics();
+  room.setRoom(s.room).then(animate);
+  animate();
 }
 
 // ---- window controls ----

@@ -1,6 +1,11 @@
 // The room is a path-traced still (render/room.py). Drawn live on top of it: the Spotify cover on the sleeve, the
 // turning record label and the user's own decorations, all lit with light captured by the same render.
-import layout from '../scene/layout.js';
+
+/** Rooms: each has its own render in its own folder. `tint` is the room light on stickers placed in front. */
+export const ROOMS = {
+  warm: { label: 'Warm Room', dir: 'scene/', tint: [.92, .80, .66] },
+  rainy: { label: 'Rainy Midnight Listening Room', dir: 'scene/rainy/', rain: true, tint: [.60, .46, .36] },
+};
 
 // The render is 16:9. Coordinates stay in the original 450x300 layout, with PAD extra on each side.
 export const REF_W = 1600 / 3, REF_H = 300;
@@ -10,7 +15,9 @@ const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass, uArm;
+uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass, uArm, uWindow;
+uniform float uTime, uRain;
+uniform vec3 uTint;
 uniform vec4 uArmBox;          // x, y, width, height of the arm's cell on screen
 uniform vec3 uArmGrid;         // columns, rows, cells
 uniform vec2 uArmFrame;        // first of the two nearest angles, mix towards the next
@@ -35,11 +42,70 @@ vec4 armCell(float i, vec2 local){
   vec4 a = texture(uArm, (cell + clamp(local, .002, .998)) / uArmGrid.xy);
   return vec4(recolour(a.rgb) * a.a, a.a);
 }
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// The room picture seen through a drop of water: shifted, so the drop shows an upside-down bit of the view.
+vec3 through(vec2 st, vec2 offset){ return recolour(textureLod(uPlate, st - offset / vec2(uView.x, 300.), 0.).rgb); }
+
+// Rain on the window, in picture units (300 high). Three layers: falling rain outside, beads resting on
+// the glass, and heavier drops that run down and leave a trail.
+vec3 rain(vec3 c, vec2 st, vec2 ref){
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i), w = 3.2 + fi * 2.1, len = 22. + fi * 14., speed = 230. + fi * 110.;
+    vec2 p = vec2(ref.x + ref.y * .07, ref.y - uTime * speed);
+    float col = floor(p.x / w), y = p.y / len + hash(vec2(col, fi)) * 7.;
+    if (hash(vec2(col, floor(y) + fi * 31.)) > .80) {
+      float f = fract(y), dx = abs(fract(p.x / w) - .5) * w;
+      float a = smoothstep(.45 + fi * .12, 0., dx) * smoothstep(0., .75, f) * smoothstep(1., .9, f);
+      c += a * (.09 + .05 * fi) * uRain * vec3(.55, .70, .95);
+    }
+  }
+  // beads
+  for (int i = 0; i < 2; i++) {
+    float fi = float(i), cell = 7. + fi * 7.;
+    vec2 g = ref / cell + fi * 17.3, id = floor(g), f = fract(g) - .5;
+    float h = hash(id), life = fract(uTime * (.025 + .05 * hash(id + 3.1)) + hash(id + 7.7));
+    if (h < .34 * uRain) {
+      vec2 d = f - (vec2(hash(id + 1.3), hash(id + 2.9)) - .5) * .55;
+      float r = .09 + .13 * hash(id + 5.2), q = length(d * vec2(1.15, .9)) / r;
+      if (q < 1.) {
+        vec3 drop = through(st, d * cell * 3.5) * 1.18 + .02;
+        drop *= 1. - .45 * smoothstep(.55, 1., q) * smoothstep(-.3, .5, d.y / r);   // shaded lower rim
+        drop += vec3(.55, .65, .8) * smoothstep(.45, 0., length(d / r - vec2(-.3, -.4)));  // glint
+        c = mix(c, drop, smoothstep(1., .75, q) * smoothstep(1., .85, life) * smoothstep(0., .04, life));
+      }
+    }
+  }
+  // runners: one per column, moving in little stops and starts
+  float w = 13., col = floor(ref.x / w), h = hash(vec2(col, 9.));
+  if (h < .75 * uRain) {
+    float t = fract(uTime / (6. + 9. * hash(vec2(col, 4.))) + h * 5.);
+    float head = mix(-25., 230., t + .028 * sin(t * 31.));
+    float x = (col + .5) * w + sin(ref.y * .11 + h * 40.) * 1.8 + sin(ref.y * .29 + col) * .7;
+    float dx = ref.x - x, up = head - ref.y;
+    if (up > 0.) {  // thin wet trail that dries, with droplets left behind
+      float wet = smoothstep(1.3, 0., abs(dx)) * exp(-up / 42.);
+      c = mix(c, through(st, vec2(dx * 6., 0.)) * 1.22 + .025, wet * .8);
+      float b = length(vec2(dx, mod(ref.y + h * 50., 6.5) - 3.25));
+      c = mix(c, through(st, vec2(dx, 0.) * 5.) * 1.25 + .07, smoothstep(1., .4, b) * exp(-up / 60.) * step(3., up));
+    }
+    vec2 d = vec2(ref.x - ((col + .5) * w + sin(head * .11 + h * 40.) * 1.8 + sin(head * .29 + col) * .7), ref.y - head);
+    float q = length(d * vec2(1., .75)) / 2.3;
+    if (q < 1.) {
+      vec3 drop = through(st, d * 6.) * 1.2 + .02;
+      drop += vec3(.6, .7, .85) * smoothstep(.55, 0., length(d / 2.3 - vec2(-.25, -.45)));
+      c = mix(c, drop * (1. - .35 * smoothstep(.6, 1., q)), smoothstep(1., .7, q));
+    }
+  }
+  return c;
+}
+
 void main(){
   vec2 st = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;   // 0..1, y down
   vec2 ref = st * vec2(uView.x, 300.) - vec2(uView.y, 0.);
   vec3 c = recolour(texture(uPlate, st).rgb);
   c = clamp((c - .35) * uContrast + .35, 0., 1.);
+  float pane = texture(uWindow, st).r;
+  if (pane > 0. && uRain > 0.) c = mix(c, rain(c, st, ref), pane);
   vec2 m = texture(uMask, st).rg;
   vec3 light = lin(recolour(texture(uLight, st).rgb)) / .8;
   // Posters and stickers on the wall: only where bare wall shows, so furniture and plants stay in front.
@@ -66,9 +132,9 @@ void main(){
     vec3 rgb = arm.a > 0. ? clamp((arm.rgb / arm.a - .35) * uContrast + .35, 0., 1.) : vec3(0.);
     c = mix(c, rgb, arm.a);
   }
-  // Stickers placed in front of everything get a fixed warm room tint.
+  // Stickers placed in front of everything get a fixed room tint.
   vec4 front = texture(uDecorTop, st);
-  c = mix(c, front.rgb * recolour(vec3(.92, .80, .66)), front.a);
+  c = mix(c, front.rgb * recolour(uTint), front.a);
   // Live grading (Lighting settings).
   c *= uExposure;
   c *= vec3(1. + .10 * uWarmth, 1., 1. - .18 * uWarmth);
@@ -102,7 +168,7 @@ export async function createRoom(canvas) {
   gl.linkProgram(prog); gl.useProgram(prog);
   const u = (n) => gl.getUniformLocation(prog, n);
 
-  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((unit) => {
+  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((unit) => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -117,24 +183,44 @@ export async function createRoom(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   };
   ['uPlate', 'uLight', 'uMask', 'uCover', 'uLabel', 'uWall', 'uDecorWall', 'uDecorTop', 'uNoGlass'].forEach((n, i) => gl.uniform1i(u(n), i));
-  gl.uniformMatrix3fv(u('uCoverH'), false, layout.cover);
-  gl.uniformMatrix3fv(u('uLabelH'), false, layout.label);
-  (await Promise.all(['scene/plate.jpg', 'scene/light.png', 'scene/mask.png', 'scene/wall.png', 'scene/noglass.jpg'].map(load))).forEach((img, i) => upload([0, 1, 2, 5, 8][i], img));
+  gl.uniform1i(u('uArm'), 9); gl.uniform1i(u('uWindow'), 10);
   upload(4, labelCanvas(null));
 
   // Tonearm: angles run from rest (over the arm rest) onto the outer groove (index `swing`) and in to the label.
-  const { angles, swing, box, cols, rows } = layout.arm;
-  let arm = angles[0];
+  let layout = null, arm = 0, room = null, wanted = null;
   const showArm = () => {
+    const { angles } = layout.arm;
     let i = angles.findIndex((a) => a <= arm);
     i = i < 0 ? angles.length - 1 : Math.max(1, i);
     const f = Math.min(1, Math.max(0, (angles[i - 1] - arm) / (angles[i - 1] - angles[i])));
     gl.uniform2f(u('uArmFrame'), i - 1, f);
   };
-  gl.uniform1i(u('uArm'), 9);
-  gl.uniform4f(u('uArmBox'), ...box); gl.uniform3f(u('uArmGrid'), cols, rows, angles.length);
-  showArm();
-  const armImage = await load('scene/arm.webp');
+
+  /** Swap in another room's pictures. Everything is loaded before anything changes, so there is no half-drawn frame. */
+  async function loadRoom(name) {
+    const r = ROOMS[name];
+    const next = (await import(`../${r.dir}layout.js`)).default;
+    const files = ['plate.jpg', 'light.png', 'mask.png', 'wall.png', 'arm.webp', r.rain ? 'plate.jpg' : 'noglass.jpg', ...(r.rain ? ['window.png'] : [])];
+    const images = await Promise.all(files.map((f) => load(r.dir + f)));
+    if (wanted !== name) return;       // switched again while loading
+    const [plate, light, mask, wall, armImage, noglass, pane] = images;
+    upload(0, plate); upload(1, light); upload(2, mask); upload(5, wall); upload(8, noglass);
+    if (pane) upload(10, pane); else upload(10, document.createElement('canvas'));
+    gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, textures[9]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, armImage);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    const first = !layout;
+    layout = next; room = name;
+    const { angles, box, cols, rows } = layout.arm;
+    if (first) arm = angles[0];
+    gl.uniformMatrix3fv(u('uCoverH'), false, layout.cover);
+    gl.uniformMatrix3fv(u('uLabelH'), false, layout.label);
+    gl.uniform4f(u('uArmBox'), ...box); gl.uniform3f(u('uArmGrid'), cols, rows, angles.length);
+    gl.uniform3f(u('uTint'), ...r.tint);
+    showArm();
+  }
+  wanted = 'warm';
+  await loadRoom('warm');
 
   let angle = 0, rpm = 100 / 3, cover = null, look = { labelFromCover: true, labelColor: '#4a6b45', showCover: true };
   const uAngle = u('uAngle'), uSize = u('uSize'), uHasCover = u('uHasCover');
@@ -150,9 +236,17 @@ export async function createRoom(canvas) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   };
-  uploadFlat(9, armImage);
   return {
     render,
+    /** Show another room (see ROOMS). */
+    async setRoom(name) {
+      if (name === wanted || !ROOMS[name]) return;
+      wanted = name;
+      await loadRoom(name);
+      render();
+    },
+    /** Seconds, for the rain. Returns true if the room shown has moving weather. */
+    weather(seconds) { gl.uniform1f(u('uTime'), seconds % 3600); return !!ROOMS[room].rain; },
     /** Posters on the wall, and stickers in front of everything (two full-frame canvases). */
     setDecor(wall, front) { uploadFlat(6, wall); uploadFlat(7, front); render(); },
     resize(w, h, dpr) {
@@ -161,6 +255,7 @@ export async function createRoom(canvas) {
     },
     /** Move the needle towards its place for this point in the song (null = back to rest). True while still moving. */
     stepArm(progress, dt) {
+      const { angles, swing } = layout.arm;
       const last = angles[angles.length - 1];
       const target = progress == null ? angles[0] : angles[swing] + (last - angles[swing]) * progress;
       const gap = target - arm;
@@ -177,6 +272,7 @@ export async function createRoom(canvas) {
       gl.uniform1f(u('uVignette'), s.vignette); gl.uniform1f(u('uCoverGain'), s.coverBrightness);
       gl.uniform1f(u('uHue'), s.hue * Math.PI / 180); gl.uniform1f(u('uSaturation'), s.saturation);
       gl.uniform1f(u('uContrast'), s.contrast);
+      gl.uniform1f(u('uRain'), s.rain);
       rpm = s.rpm;
       look = { labelFromCover: s.labelFromCover, labelColor: s.labelColor, showCover: s.showCover };
       surfaces(); render();

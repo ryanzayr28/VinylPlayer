@@ -4,6 +4,7 @@ const SERIF = '"Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Geo
 export const STYLES = { rise_word: 'Rise & word glow', rise_glow: 'Rise & glow', word_lift: 'Word lift', plain_sweep: 'Plain sweep', shimmer: 'Shimmer sweep' };
 
 export const DEFAULTS = {
+  room: 'warm', rain: .7,
   brightness: 1, warmth: 0, vignette: .15, hue: 0, saturation: 1, contrast: 1,
   font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#fff8ee', otherColor: '#fff1de', prevOpacity: .16, nextOpacity: .42, activeOpacity: 1, glow: .7, glowColor: '#ffb066',
   letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 38, height: 26.5,
@@ -12,7 +13,7 @@ export const DEFAULTS = {
   fullscreen: false, onTop: false, titleBar: false,
 };
 // Presets change the look only, never window behaviour.
-const LOOK = Object.keys(DEFAULTS).filter((k) => !['fullscreen', 'onTop', 'titleBar'].includes(k));
+const LOOK = Object.keys(DEFAULTS).filter((k) => !['room', 'rain', 'fullscreen', 'onTop', 'titleBar'].includes(k));
 export const BUILT_IN = {
   'Original Reference': {},
   'Ink Lyrics': { color: '#180a03', otherColor: '#3a1d0c', nextOpacity: .4, prevOpacity: .12, glow: 0 },
@@ -75,6 +76,7 @@ export function fromGlassLyrics(g) {
 }
 
 const CONTROLS = [
+  ['Room theme', [['room', 'Room', { warm: 'Warm Room', rainy: 'Rainy Midnight Listening Room' }], ['rain', 'Rain', 0, 1, .05]]],
   ['Lighting', [['brightness', 'Brightness', .4, 1.4, .01], ['warmth', 'Warmth', -1, 1, .05], ['vignette', 'Edge shadow', 0, .8, .01]]],
   ['Room colour', [['hue', 'Hue shift', -180, 180, 1], ['saturation', 'Saturation', 0, 2, .02], ['contrast', 'Contrast', .6, 1.5, .01]]],
   ['Wall lyrics', [['font', 'Font', { [DEFAULT_FONT]: 'SF Pro Display', [SERIF]: 'Editorial serif' }], ['fontSize', 'Size', .6, 1.6, .02], ['weight', 'Weight', 100, 900, 50],
@@ -100,6 +102,16 @@ export function buildPanel(panel, { importGlass, close, extra }) {
       }
     }
   };
+
+  const group = ([title, rows]) => [h('h3', { textContent: title }), ...rows.map(([key, label, a, b, c]) => {
+      let input;
+      if (a === 'check') input = h('input', { type: 'checkbox', onchange: (e) => update({ [key]: e.target.checked }) });
+      else if (a === 'color') input = h('input', { type: 'color', oninput: (e) => update({ [key]: e.target.value }) });
+      else if (typeof a === 'object') input = h('select', { onchange: (e) => update({ [key]: e.target.value }) }, ...Object.entries(a).map(([v, t]) => new Option(t, v)));
+      else input = h('input', { type: 'range', min: a, max: b, step: c, oninput: (e) => update({ [key]: Number(e.target.value) }) });
+      inputs[key] = input;
+      return h('label', {}, label, input);
+    })];
 
   const presets = h('select');
   const userPresets = () => read('vp.presets', {});
@@ -132,6 +144,7 @@ export function buildPanel(panel, { importGlass, close, extra }) {
 
   panel.replaceChildren(
     h('header', {}, 'Settings', button('✕', close)),
+    ...group(CONTROLS[0]),
     h('h3', { textContent: 'Presets' }), presets, h('div', { className: 'row' }, nameBox),
     h('div', { className: 'row' },
       button('Save as new', () => { const n = named(); if (n) store(n, current()); }),
@@ -140,21 +153,13 @@ export function buildPanel(panel, { importGlass, close, extra }) {
       button('Delete', () => { if (isMine()) store(null, null, presets.value); else note.textContent = 'Built-in presets cannot be deleted.'; })),
     note,
     extra,
-    ...CONTROLS.flatMap(([title, rows]) => [h('h3', { textContent: title }), ...rows.map(([key, label, a, b, c]) => {
-      let input;
-      if (a === 'check') input = h('input', { type: 'checkbox', onchange: (e) => update({ [key]: e.target.checked }) });
-      else if (a === 'color') input = h('input', { type: 'color', oninput: (e) => update({ [key]: e.target.value }) });
-      else if (typeof a === 'object') input = h('select', { onchange: (e) => update({ [key]: e.target.value }) }, ...Object.entries(a).map(([v, t]) => new Option(t, v)));
-      else input = h('input', { type: 'range', min: a, max: b, step: c, oninput: (e) => update({ [key]: Number(e.target.value) }) });
-      inputs[key] = input;
-      return h('label', {}, label, input);
-    })]),
+    ...CONTROLS.slice(1).flatMap(group),
     h('div', { className: 'row' },
       button('Use my GlassLyrics font', async () => { note2.textContent = (await importGlass()) ? 'Font, weight and style copied from GlassLyrics.' : 'No GlassLyrics settings found on this PC.'; refresh(); }),
       button('Reset to defaults', () => update({ ...DEFAULTS }))),
   );
   const note2 = h('small');
-  panel.append(note2, h('small', { textContent: 'The room is a rendered picture, so the furniture, lamp, plant and guitar cannot be moved here. Presets do not include your decorations.' }));
+  panel.append(note2, h('small', { textContent: 'Each room is a rendered picture, so its furniture and lamps cannot be moved here. Presets do not include your decorations.' }));
   refresh();
   onChange(refresh);
 }
