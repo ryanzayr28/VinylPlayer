@@ -210,6 +210,8 @@ export async function createRoom(canvas) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, armImage);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     const first = !layout;
+    // The last room's posters and stickers must not show up in this one; decor.js draws this room's next.
+    if (!first) { const none = document.createElement('canvas'); uploadFlat(6, none); uploadFlat(7, none); }
     layout = next; room = name;
     const { angles, box, cols, rows } = layout.arm;
     if (first) arm = angles[0];
@@ -218,6 +220,7 @@ export async function createRoom(canvas) {
     gl.uniform4f(u('uArmBox'), ...box); gl.uniform3f(u('uArmGrid'), cols, rows, angles.length);
     gl.uniform3f(u('uTint'), ...r.tint);
     showArm();
+    return true;
   }
   wanted = 'warm';
   await loadRoom('warm');
@@ -238,12 +241,15 @@ export async function createRoom(canvas) {
   };
   return {
     render,
-    /** Show another room (see ROOMS). */
+    /** The room on screen. */
+    get name() { return room; },
+    /** Show another room (see ROOMS). True once it is on screen. */
     async setRoom(name) {
-      if (name === wanted || !ROOMS[name]) return;
+      if (name === wanted || !ROOMS[name]) return false;
       wanted = name;
-      await loadRoom(name);
+      const swapped = await loadRoom(name);
       render();
+      return !!swapped;
     },
     /** Seconds, for the rain. Returns true if the room shown has moving weather. */
     weather(seconds) { gl.uniform1f(u('uTime'), seconds % 3600); return !!ROOMS[room].rain; },

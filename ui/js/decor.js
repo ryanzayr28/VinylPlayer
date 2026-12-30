@@ -40,7 +40,9 @@ async function readImage(file) {
 export async function createDecor({ room, stage, onEdit }) {
   let state = { items: [] };
   try { state = { ...state, ...(await stored()) }; } catch { /* nothing saved, or storage unavailable */ }
-  state.items.forEach((i) => { i.shadow ??= SHADOW; });   // pictures added before shadows existed
+  // Older pictures: add the shadow setting, and put those saved before there were rooms in the warm room.
+  state.items.forEach((i) => { i.shadow ??= SHADOW; i.room ??= 'warm'; });
+  const mine = () => state.items.filter((i) => i.room === room.name);   // each room has its own pictures
   const images = new Map();
   const load = async (src) => { if (!images.has(src)) images.set(src, await image(src)); return images.get(src); };
 
@@ -55,9 +57,11 @@ export async function createDecor({ room, stage, onEdit }) {
   async function drawItems() {
     const ctx = { wall: wall.getContext('2d'), front: top.getContext('2d') };
     for (const x of Object.values(ctx)) x.clearRect(0, 0, W, H);
-    const loaded = await Promise.all(state.items.map((i) => load(i.src).catch(() => null)));
+    const shown = room.name, items = mine();
+    const loaded = await Promise.all(items.map((i) => load(i.src).catch(() => null)));
+    if (shown !== room.name) return;   // the room changed while the pictures were loading
     for (const x of Object.values(ctx)) x.clearRect(0, 0, W, H);
-    state.items.forEach((i, n) => {
+    items.forEach((i, n) => {
       if (!loaded[n]) return;
       const x = ctx[i.front ? 'front' : 'wall'], w = i.w * W, ht = w / i.aspect;
       x.save(); x.translate(i.x * W, i.y * H); x.rotate((i.rot * Math.PI) / 180); x.globalAlpha = i.opacity;
@@ -88,7 +92,7 @@ export async function createDecor({ room, stage, onEdit }) {
     }
   }
   function boxes() {
-    layer.replaceChildren(...state.items.map((i) => {
+    layer.replaceChildren(...mine().map((i) => {
       const box = h('div', { className: 'decor-box' }, h('span', { className: 'size', title: 'Drag to resize' }), h('span', { className: 'turn', title: 'Drag to rotate' }));
       box.dataset.id = i.id;
       return box;
@@ -107,7 +111,7 @@ export async function createDecor({ room, stage, onEdit }) {
         button(i.front ? 'In front of objects' : 'On the wall', () => { i.front = !i.front; changed(); toolbar(); }),
         button('Bring to top', () => { state.items = [...state.items.filter((x) => x !== i), i]; boxes(); changed(); }),
         button('Delete', remove),
-      ] : [h('span', { textContent: state.items.length ? 'Click a picture to edit it.' : 'No pictures yet.' })]),
+      ] : [h('span', { textContent: mine().length ? 'Click a picture to edit it.' : 'No pictures yet.' })]),
       button('Add image', () => picker.click()),
       button('Done', () => edit(false)));
   }
@@ -156,7 +160,7 @@ export async function createDecor({ room, stage, onEdit }) {
     return i;
   };
   const picker = filePicker(({ src, aspect }) => {
-    const item = { id: crypto.randomUUID(), src, aspect, x: .34, y: .3, w: Math.min(.14, .25 * aspect), rot: 0, opacity: 1, shadow: SHADOW, front: false };
+    const item = { id: crypto.randomUUID(), room: room.name, src, aspect, x: .34, y: .3, w: Math.min(.14, .25 * aspect), rot: 0, opacity: 1, shadow: SHADOW, front: false };
     state.items.push(item); selected = item.id;
     edit(true); changed();
   });
@@ -166,5 +170,7 @@ export async function createDecor({ room, stage, onEdit }) {
     note);
 
   await drawItems();
-  return { section, edit, get editing() { return editing; } };
+  /** After a room change: show that room's pictures. */
+  const roomChanged = () => { selected = null; boxes(); return drawItems(); };
+  return { section, edit, roomChanged, get editing() { return editing; } };
 }

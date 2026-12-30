@@ -70,7 +70,7 @@ function apply() {
   room.apply(s);
   fit();
   styleLyrics();
-  room.setRoom(s.room).then(animate);
+  room.setRoom(s.room).then((swapped) => { if (swapped) decor?.roomChanged(); animate(); });
   animate();
 }
 

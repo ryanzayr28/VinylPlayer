@@ -12,8 +12,14 @@ export const DEFAULTS = {
   rpm: 33.3, labelFromCover: true, labelColor: '#4a6b45', showCover: true, coverBrightness: 1,
   fullscreen: false, onTop: false, titleBar: false,
 };
-// Presets change the look only, never window behaviour.
-const LOOK = Object.keys(DEFAULTS).filter((k) => !['room', 'rain', 'fullscreen', 'onTop', 'titleBar'].includes(k));
+// Every room keeps its own settings; only the room choice and the window behaviour are shared.
+const SHARED = ['room', 'fullscreen', 'onTop', 'titleBar'];
+const OWN = Object.keys(DEFAULTS).filter((k) => !SHARED.includes(k));
+// A room visited for the first time starts from the defaults, keeping the lettering already chosen.
+const LETTERING = ['font', 'weight', 'style', 'wordByWord', 'estimateWords', 'glow', 'glowColor'];
+// Presets change the look only.
+const LOOK = OWN.filter((k) => k !== 'rain');
+const pick = (from, keys) => Object.fromEntries(keys.filter((k) => k in from).map((k) => [k, from[k]]));
 export const BUILT_IN = {
   'Original Reference': {},
   'Ink Lyrics': { color: '#180a03', otherColor: '#3a1d0c', nextOpacity: .4, prevOpacity: .12, glow: 0 },
@@ -38,7 +44,15 @@ export const hasSaved = () => read('vp.settings', null) !== null;
 export const settings = { ...DEFAULTS, ...clean(read('vp.settings', {})) };
 const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
+// The saved settings of the rooms not on screen (the one on screen is in `settings`).
+const rooms = read('vp.rooms', {});
+function changeRoom(next) {
+  rooms[settings.room] = pick(settings, OWN);
+  write('vp.rooms', rooms);
+  return { ...pick(DEFAULTS, OWN), ...(rooms[next] ? pick(clean(rooms[next]), OWN) : pick(settings, LETTERING)) };
+}
 export function update(patch) {
+  if (patch.room && patch.room !== settings.room) patch = { ...changeRoom(patch.room), ...patch };
   Object.assign(settings, patch);
   write('vp.settings', settings);
   listeners.forEach((fn) => fn(settings, patch));
@@ -124,7 +138,14 @@ export function buildPanel(panel, { importGlass, close, extra }) {
     const values = Object.hasOwn(BUILT_IN, name) ? { ...DEFAULTS, ...BUILT_IN[name] } : { ...DEFAULTS, ...clean(userPresets()[name]) };
     update(Object.fromEntries(LOOK.map((k) => [k, values[k]])));
   };
-  presets.onchange = load;
+  const chosen = {};   // the preset shown for each room
+  let shownRoom = settings.room;
+  presets.onchange = () => { chosen[settings.room] = presets.value; load(); };
+  onChange(() => {
+    if (settings.room === shownRoom) return;
+    shownRoom = settings.room;
+    presets.value = chosen[shownRoom] ?? Object.keys(BUILT_IN)[0];
+  });
   const nameBox = h('input', { type: 'text', placeholder: 'Preset name', maxLength: 40 });
   const isMine = () => Object.hasOwn(userPresets(), presets.value);
   const note = h('small');
@@ -156,10 +177,10 @@ export function buildPanel(panel, { importGlass, close, extra }) {
     ...CONTROLS.slice(1).flatMap(group),
     h('div', { className: 'row' },
       button('Use my GlassLyrics font', async () => { note2.textContent = (await importGlass()) ? 'Font, weight and style copied from GlassLyrics.' : 'No GlassLyrics settings found on this PC.'; refresh(); }),
-      button('Reset to defaults', () => update({ ...DEFAULTS }))),
+      button('Reset to defaults', () => update({ ...DEFAULTS, room: settings.room }))),
   );
   const note2 = h('small');
-  panel.append(note2, h('small', { textContent: 'Each room is a rendered picture, so its furniture and lamps cannot be moved here. Presets do not include your decorations.' }));
+  panel.append(note2, h('small', { textContent: 'Each room is a rendered picture, so its furniture and lamps cannot be moved here. Each room keeps its own settings, posters and stickers; saved presets can be used in either room.' }));
   refresh();
   onChange(refresh);
 }
