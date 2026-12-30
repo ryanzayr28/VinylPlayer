@@ -4,13 +4,14 @@ body.idle{cursor:none}
 #stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 #room{display:block;width:100%;height:100%}
 /* Wall lyrics: GlassLyrics' renderer and font, inked onto the wall (no panel). Values come from Settings. */
-#lyrics{position:absolute;mix-blend-mode:multiply;--accent:#ffb066;--dblur:0px;--hl:0;--dim:.38;--jc:flex-start;
+#lyrics{position:absolute;mix-blend-mode:multiply;--dblur:0px;--dim:.38;--jc:flex-start;
   -webkit-mask-image:linear-gradient(transparent,#000 16%,#000 76%,transparent);mask-image:linear-gradient(transparent,#000 16%,#000 76%,transparent)}
-#lyrics .lv-line{padding:.06em 0;text-shadow:none;opacity:var(--next)}
+/* padding leaves room for the glow, which the box would otherwise cut off */
+#lyrics .lv-line{padding:.12em .5em;opacity:var(--next)}
 #lyrics .lv-line.past{opacity:var(--prev)}
 #lyrics .lv-line.active{opacity:var(--cur)}
-#lyrics .lv-msg{padding:0}
-#lyrics .pick{display:block;margin:.15em 0;padding:0;border:0;background:none;font:inherit;font-size:.5em;color:var(--active);text-align:left;text-decoration:underline;cursor:pointer}
+#lyrics .lv-msg{padding:0 .72em}
+#lyrics .pick{display:block;margin:.15em .5em;padding:0;border:0;background:none;font:inherit;font-size:.5em;color:var(--active);text-align:left;text-decoration:underline;cursor:pointer}
 
 /* discreet controls, shown while the mouse moves */
 #bar{position:fixed;top:10px;right:10px;display:flex;gap:6px;transition:opacity .35s}

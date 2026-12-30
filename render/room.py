@@ -3,7 +3,7 @@
 Layout is in "reference pixels" (450x300 crop of the reference photo), so it can be compared with the photo directly."""
 import bpy, bmesh, math, sys, os, json, random
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, Matrix
 from bpy_extras.object_utils import world_to_camera_view
 
 args = sys.argv[1:]
@@ -307,6 +307,14 @@ tube('stylus', [tip + d * .058 + Vector((0, 0, -.038)), Vector((*(tip + d * .066
 tube('finger lift', [tip + d * .07, tip + d * .085 + Vector((.022, -.02, .012))], .004, M_CHROME)
 tube('arm rest', [pv + Vector((-.02, -.14, 0)), pv + Vector((-.02, -.14, .13))], .012, M_CHROME, smooth=False)
 
+# The parts that swing with the needle. They are left out of the room picture and rendered on their own (below),
+# so the app can move the arm along the record as the song plays.
+ARM_NAMES = ('gimbal', 'arm', 'arm stub', 'counterweight', 'weight ring', 'headshell', 'cartridge', 'stylus', 'finger lift')
+ARM = [o for o in scene.collection.objects if o.name in ARM_NAMES]
+arm_pivot = link(bpy.data.objects.new('arm pivot', None)); arm_pivot.location = pv
+for o in ARM:
+    o.parent = arm_pivot; o.matrix_parent_inverse = Matrix.Translation(-pv)
+
 # controls on the deck
 k = Vector((tc.x + .46, tc.y - .41, DECK))
 lathe('knob', [(0, 0), (.05, 0), (.05, .035), (.045, .043), (0, .045)], k, M_BRASS, 120, ribs=60, rib_depth=.025)
@@ -562,7 +570,58 @@ def render(name):
     scene.render.filepath = os.path.join(OUT, name); bpy.ops.render.render(write_still=True)
 
 GLASS_ONLY = '--glass-only' in args           # redo just the lid layer, reusing OUT/plate.png and OUT/wall.png
+SWING = [float(a) for a in np.linspace(40, 9.5, 12)][:-1]
+PLAY = [float(a) for a in np.linspace(9.5, -18.6, 29)]
+ARM_ANGLES = SWING + PLAY
+
+def arm_frames(cols=8):
+    """arm.png: one cell per angle, transparent except where the arm, or its shadow, changes the picture."""
+    import subprocess
+    from PIL import Image, ImageFilter
+    def pose(deg):
+        arm_pivot.rotation_euler = (0, 0, math.radians(deg)); bpy.context.view_layer.update()
+    pts = []
+    for a in ARM_ANGLES:
+        pose(a)
+        pts += [px(o.matrix_world @ Vector(c)) for o in ARM for c in o.bound_box]
+    W_, H_ = WIDTH, WIDTH * 9 // 16
+    k = W_ / VIEW_W
+    x0, x1 = int((min(p[0] for p in pts) + PAD - 9) * k), int((max(p[0] for p in pts) + PAD + 9) * k)
+    y0, y1 = int((min(p[1] for p in pts) - 7) * k), int((max(p[1] for p in pts) + 11) * k)
+    finish_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'post.py')
+    def post(src, dst):
+        subprocess.run([sys.executable, finish_, src, dst], check=True)
+        return Image.open(dst).convert('RGB').crop((x0, y0, x1, y1))
+    plate = Image.open(os.path.join(OUT, 'plate.png')).convert('RGB')
+    r = scene.render; r.use_border = True; r.use_crop_to_border = False
+    r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = x0 / W_, x1 / W_, 1 - y1 / H_, 1 - y0 / H_
+    for o in ARM: o.hide_render = False
+    base = np.asarray(post(os.path.join(OUT, 'plate.png'), os.path.join(OUT, 'arm_base.png')), np.float32) / 255
+    cw, ch, rows = x1 - x0, y1 - y0, -(-len(ARM_ANGLES) // cols)
+    atlas = Image.new('RGBA', (cw * cols, ch * rows))
+    for i, a in enumerate(ARM_ANGLES):
+        pose(a); render('arm_frame.png')
+        full = plate.copy()
+        inner = (x0 + 1, y0 + 1, x1 - 1, y1 - 1)
+        full.paste(Image.open(os.path.join(OUT, 'arm_frame.png')).convert('RGB').crop(inner), inner[:2])
+        full.save(os.path.join(OUT, 'arm_full.png'))
+        cell = post(os.path.join(OUT, 'arm_full.png'), os.path.join(OUT, 'arm_post.png'))
+        diff = np.abs(np.asarray(cell, np.float32) / 255 - base).max(-1)
+        soft = Image.fromarray((np.clip(diff, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+        alpha = np.clip((np.asarray(soft, np.float32) / 255 - .018) / .05, 0, 1)
+        rgba = cell.convert('RGBA'); rgba.putalpha(Image.fromarray((alpha * 255).astype(np.uint8)))
+        atlas.paste(rgba, ((i % cols) * cw, (i // cols) * ch))
+    atlas.save(os.path.join(OUT, 'arm.webp'), quality=92, alpha_quality=100, method=6)
+    r.use_border = False; pose(0)
+    return {'box': [x0 / W_, y0 / H_, cw / W_, ch / H_], 'cols': cols, 'rows': rows, 'angles': ARM_ANGLES, 'swing': len(SWING)}
+
+if not (GLASS_ONLY or DRAFT):
+    for o in ARM: o.hide_render = True
 if not GLASS_ONLY: render('plate.png')
+ARM_LAYOUT = None
+if not (GLASS_ONLY or DRAFT):
+    ARM_LAYOUT = arm_frames()
+    for o in ARM: o.hide_render = True
 if DRAFT: sys.exit(0)
 
 # The lid on its own, so the app can lay it back over pictures stuck on the wall behind it:
@@ -656,4 +715,5 @@ def homography(dst):
 
 with open(os.path.join(OUT, 'layout.js'), 'w') as f:
     f.write('// Written by render/room.py\nexport default ' + json.dumps({
-        'cover': homography([px(p) for p in cover_corners]), 'label': homography([px(p) for p in label_quad])}) + ';\n')
+        'cover': homography([px(p) for p in cover_corners]), 'label': homography([px(p) for p in label_quad]),
+        'arm': ARM_LAYOUT}) + ';\n')

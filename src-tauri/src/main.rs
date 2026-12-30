@@ -187,14 +187,18 @@ fn snapshot(st: State<'_, App>) -> Snapshot {
     Snapshot { artwork: st.artwork.lock().unwrap().clone(), lyrics: st.lyrics.lock().unwrap().clone() }
 }
 
-/// The lyric font, weight and style chosen in GlassLyrics, if it is installed on this PC (read only).
+/// The lyric font, weight, style and glow chosen in GlassLyrics, if it is installed on this PC (read only).
 #[tauri::command]
 fn glasslyrics_look(app: AppHandle) -> Option<serde_json::Value> {
     let path = app.path().data_dir().ok()?.join("dev.ryanzayr28.glasslyrics").join("settings.json");
     let all: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let a = all.get("appearance")?;
     let weight = a.pointer("/modes/lyrics/font_weight").or_else(|| a.get("font_weight"));
-    Some(serde_json::json!({ "font_family": a.get("font_family"), "font_weight": weight, "lyric_style": a.get("lyric_style") }))
+    Some(serde_json::json!({
+        "font_family": a.get("font_family"), "font_weight": weight, "lyric_style": a.get("lyric_style"),
+        "highlight": a.get("highlight"), "accent": a.get("accent"),
+        "word_by_word": all.pointer("/lyrics/word_by_word"), "estimate_words": all.pointer("/lyrics/estimate_words"),
+    }))
 }
 
 #[tauri::command]

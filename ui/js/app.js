@@ -1,7 +1,7 @@
 // The room fills the window, follows Spotify, and is adjusted from the settings panel.
 import { createRoom, REF_W, REF_H } from './scene.js';
 import { createDecor } from './decor.js';
-import { settings, onChange, update, hasSaved, fromGlassLyrics, buildPanel, safeFont, DEFAULT_FONT, STYLES } from './settings.js';
+import { settings, onChange, update, hasSaved, fromGlassLyrics, buildPanel, safeFont, upgrade, DEFAULT_FONT, STYLES } from './settings.js';
 
 const stage = document.getElementById('stage');
 const lyricsEl = document.getElementById('lyrics');
@@ -17,28 +17,32 @@ function fit() {
   stage.style.width = `${w}px`; stage.style.height = `${h}px`;
   const cutX = (w - innerWidth) / 2, cutY = (h - innerHeight) / 2;
   const px = (pct, of) => (pct / 100) * of;
-  lyricsEl.style.left = `${Math.max(cutX + 8, px(14 + settings.x, w))}px`;
+  // Each line has half a letter of padding on both sides (room for the glow); the box grows to match.
+  const fs = w * 0.0439 * settings.fontSize;
+  lyricsEl.style.left = `${Math.max(cutX + 8, px(14 + settings.x, w)) - fs / 2}px`;
   lyricsEl.style.top = `${Math.max(cutY + 8, px(7 + settings.y, h))}px`;
-  lyricsEl.style.width = `${px(settings.width, w)}px`;
+  lyricsEl.style.width = `${px(settings.width, w) + fs}px`;
   lyricsEl.style.height = `${px(settings.height, h)}px`;
-  lyricsEl.style.setProperty('--fs', `${w * 0.0439 * settings.fontSize}px`);
+  lyricsEl.style.setProperty('--fs', `${fs}px`);
   room.resize(w, h, devicePixelRatio);
   view?.scrollToActive();
 }
 
 let playing = false, raf = 0, last = 0;
+let songProgress = () => null; // 0..1 through the song, or null when nothing is loaded
 function frame(t) {
-  room.spin(Math.min(.1, (t - last) / 1000)); last = t;
+  const dt = Math.min(.1, (t - last) / 1000); last = t;
+  if (playing) room.spin(dt);
+  const armMoving = room.stepArm(songProgress(), dt);
   room.render();
-  raf = requestAnimationFrame(frame);
+  raf = playing || armMoving ? requestAnimationFrame(frame) : 0;
 }
-/** No animation loop at all while paused or hidden. */
-function setPlaying(p) {
-  playing = p;
-  cancelAnimationFrame(raf); raf = 0;
-  if (p && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+/** No animation loop at all while paused (once the arm has settled) or hidden. */
+function animate() {
+  if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
 }
-document.addEventListener('visibilitychange', () => setPlaying(playing));
+function setPlaying(p) { playing = p; animate(); }
+document.addEventListener('visibilitychange', animate);
 
 function apply() {
   const s = settings, css = (k, v) => lyricsEl.style.setProperty(k, v);
@@ -47,9 +51,12 @@ function apply() {
   css('--text', s.otherColor); css('--active', s.color);
   css('--prev', s.prevOpacity); css('--next', s.nextOpacity); css('--cur', s.activeOpacity);
   css('letter-spacing', `${s.letterSpacing}em`);
-  // Light ink (Midnight) has to sit on top of the wall; dark ink multiplies into it.
+  css('--hl', s.glow); css('--accent', s.glowColor);
+  // Light ink and glow have to sit on top of the wall (multiplying would darken the glow away).
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(s.color.slice(i, i + 2), 16));
-  css('mix-blend-mode', r + g + b > 384 ? 'normal' : 'multiply');
+  css('mix-blend-mode', s.glow > 0 || r + g + b > 384 ? 'normal' : 'multiply');
+  // GlassLyrics' "smooth" animation: lines glide to their new place.
+  document.documentElement.dataset.anim = 'smooth';
   document.documentElement.dataset.lstyle = STYLES[s.style] ? s.style : 'rise_word';
   room.apply(s);
   fit();
@@ -131,6 +138,7 @@ async function live() {
   const { PlayerClock, startClockSync, createDriver, applyLyricsSettings, invoke, listen, el } = await import('./common.js');
   // First start: look like GlassLyrics does on this PC.
   if (!hasSaved()) await importGlass();
+  upgrade(await invoke('glasslyrics_look').catch(() => null));
   view = new LyricsView(lyricsEl, 'list');
   const clock = new PlayerClock();
   const driver = createDriver(view, clock);
@@ -138,7 +146,9 @@ async function live() {
   const onClock = () => {
     if (clock.playing !== spinning) { spinning = clock.playing; setPlaying(spinning); }
     driver.kick();
+    animate(); // a seek while paused still has to move the needle
   };
+  songProgress = () => (clock.loaded && clock.duration > 0 ? Math.min(1, Math.max(0, clock.now() / clock.duration)) : null);
   let latest = { status: 'idle' };
   const show = (u) => {
     latest = u;
@@ -182,6 +192,7 @@ async function demo() {
   view.setUpdate({ status: 'found', lyrics: { sync: 'line', lines: text.map((t, i) => ({ start_ms: i * 3500, end_ms: (i + 1) * 3500, text: t, words: [] })) } });
   styleLyrics = () => view.restyle();
   const t0 = performance.now() - 4000;
+  songProgress = () => ((performance.now() - t0) % (text.length * 3500)) / (text.length * 3500);
   const step = () => view.tick((performance.now() - t0) % (text.length * 3500));
   step(); setInterval(step, 200);
   const cover = new URLSearchParams(location.search).get('cover');

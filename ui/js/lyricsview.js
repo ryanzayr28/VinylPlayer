@@ -13,6 +13,33 @@ function appendWords(parent, words, cls, exact) {
     else if (!exact && i < words.length - 1) parent.append(document.createTextNode(' '));
   });
 }
+/**
+ * Some sources time one word in pieces ("a" + "lone?"). Drawn as separate boxes, a gap shows inside the word, so
+ * pieces with no space between them in the line's own text are joined into one timed word.
+ */
+export function joinSyllables(words, text) {
+  if (!words || words.length < 2 || !text) return words;
+  const lower = text.toLowerCase();
+  const out = [];
+  let end = -1;
+  for (const w of words) {
+    const t = w.text.trim().toLowerCase();
+    const at = t ? lower.indexOf(t, Math.max(0, end)) : -1;
+    if (at < 0) return words; // the pieces do not match the text: leave them as they are
+    const prev = out[out.length - 1];
+    // Chinese and Japanese have no spaces at all, so their pieces stay separate.
+    if (prev && at === end && !CJK.test(prev.text + w.text)) {
+      prev.text = prev.text.trimEnd() + w.text.trimStart();
+      prev.end_ms = Math.max(prev.end_ms, w.end_ms);
+    } else out.push({ ...w });
+    end = at + t.length;
+  }
+  return out;
+}
+function joinedWords(lyrics) {
+  if (!lyrics?.lines) return lyrics;
+  return { ...lyrics, lines: lyrics.lines.map((l) => ({ ...l, words: joinSyllables(l.words, l.text), background_words: joinSyllables(l.background_words, l.background) })) };
+}
 const WORDY = new Set(['word_lift', 'plain_sweep', 'rise_word']);
 const currentStyle = () => document.documentElement.dataset.lstyle || 'rise_glow';
 
@@ -123,7 +150,7 @@ export class LyricsView {
   setUpdate(update) {
     this.update = update;
     this.style = currentStyle();
-    let lyrics = update && update.status === 'found' ? update.lyrics : null;
+    let lyrics = joinedWords(update && update.status === 'found' ? update.lyrics : null);
     this.cfgKey = lyricsCfg.domKey;
     if (lyricsCfg.word_by_word && lyricsCfg.estimate_words && WORDY.has(this.style)) lyrics = withEstimatedWords(lyrics);
     this.sync = new LyricSync(lyrics);

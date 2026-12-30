@@ -5,9 +5,9 @@ export const STYLES = { rise_word: 'Rise & word glow', rise_glow: 'Rise & glow',
 
 export const DEFAULTS = {
   brightness: 1, warmth: 0, vignette: .15, hue: 0, saturation: 1, contrast: 1,
-  font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#180a03', otherColor: '#3a1d0c', prevOpacity: .12, nextOpacity: .4, activeOpacity: 1,
+  font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#fff8ee', otherColor: '#fff1de', prevOpacity: .16, nextOpacity: .42, activeOpacity: 1, glow: .7, glowColor: '#ffb066',
   letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 38, height: 26.5,
-  style: 'rise_word', wordByWord: true, estimateWords: false,
+  style: 'rise_word', wordByWord: true, estimateWords: true,
   rpm: 33.3, labelFromCover: true, labelColor: '#4a6b45', showCover: true, coverBrightness: 1,
   fullscreen: false, onTop: false, titleBar: false,
 };
@@ -15,8 +15,9 @@ export const DEFAULTS = {
 const LOOK = Object.keys(DEFAULTS).filter((k) => !['fullscreen', 'onTop', 'titleBar'].includes(k));
 export const BUILT_IN = {
   'Original Reference': {},
-  'Dark Vinyl': { brightness: .72, vignette: .5, nextOpacity: .3, color: '#0d0501' },
-  'Warm Vintage': { warmth: .75, brightness: 1.04, vignette: .3, color: '#2a1005' },
+  'Ink Lyrics': { color: '#180a03', otherColor: '#3a1d0c', nextOpacity: .4, prevOpacity: .12, glow: 0 },
+  'Dark Vinyl': { brightness: .72, vignette: .5, nextOpacity: .3 },
+  'Warm Vintage': { warmth: .75, brightness: 1.04, vignette: .3 },
   'Midnight': { brightness: .5, warmth: -.15, vignette: .65, color: '#f3dcc0', otherColor: '#d9b997', nextOpacity: .45, prevOpacity: .18 },
 };
 
@@ -42,6 +43,25 @@ export function update(patch) {
   listeners.forEach((fn) => fn(settings, patch));
 }
 
+/** Glow and word-animation choices as GlassLyrics has them. */
+function motionFrom(g) {
+  const patch = {};
+  if (Number.isFinite(g.highlight)) patch.glow = Math.min(1, Math.max(0, g.highlight));
+  if (/^#[0-9a-f]{6}$/i.test(g.accent || '')) patch.glowColor = g.accent;
+  if (typeof g.word_by_word === 'boolean') patch.wordByWord = g.word_by_word;
+  if (typeof g.estimate_words === 'boolean') patch.estimateWords = g.estimate_words;
+  return patch;
+}
+/** Once, for people updating from a version without glow: take GlassLyrics' glow, or the normal defaults. */
+export function upgrade(g) {
+  if (read('vp.glow', false)) return;
+  write('vp.glow', true);
+  // Dark lettering nobody changed becomes GlassLyrics' light lettering, which is what lets the glow show.
+  const ink = settings.color === '#180a03' && settings.otherColor === '#3a1d0c';
+  const light = { color: DEFAULTS.color, otherColor: DEFAULTS.otherColor, prevOpacity: DEFAULTS.prevOpacity, nextOpacity: DEFAULTS.nextOpacity };
+  update({ estimateWords: true, ...(ink ? light : {}), ...(g ? motionFrom(g) : {}) });
+}
+
 /** Apply the font, weight and style saved by GlassLyrics. */
 export function fromGlassLyrics(g) {
   if (!g) return false;
@@ -49,6 +69,7 @@ export function fromGlassLyrics(g) {
   if (safeFont(g.font_family)) patch.font = g.font_family;
   if (Number.isFinite(g.font_weight)) patch.weight = Math.min(900, Math.max(100, g.font_weight));
   if (STYLES[g.lyric_style]) patch.style = g.lyric_style;
+  Object.assign(patch, motionFrom(g));
   update(patch);
   return true;
 }
@@ -58,7 +79,7 @@ const CONTROLS = [
   ['Room colour', [['hue', 'Hue shift', -180, 180, 1], ['saturation', 'Saturation', 0, 2, .02], ['contrast', 'Contrast', .6, 1.5, .01]]],
   ['Wall lyrics', [['font', 'Font', { [DEFAULT_FONT]: 'SF Pro Display', [SERIF]: 'Editorial serif' }], ['fontSize', 'Size', .6, 1.6, .02], ['weight', 'Weight', 100, 900, 50],
     ['color', 'Current line', 'color'], ['otherColor', 'Other lines', 'color'], ['prevOpacity', 'Past opacity', 0, 1, .02], ['nextOpacity', 'Upcoming opacity', 0, 1, .02],
-    ['activeOpacity', 'Current opacity', .3, 1, .02], ['letterSpacing', 'Letter spacing', -.05, .1, .002], ['lineHeight', 'Line spacing', 1, 1.8, .02],
+    ['activeOpacity', 'Current opacity', .3, 1, .02], ['glow', 'Glow strength', 0, 1, .05], ['glowColor', 'Glow colour', 'color'], ['letterSpacing', 'Letter spacing', -.05, .1, .002], ['lineHeight', 'Line spacing', 1, 1.8, .02],
     ['align', 'Alignment', { left: 'Left', center: 'Centre', right: 'Right' }], ['x', 'Move sideways', -8, 45, .5], ['y', 'Move up or down', -5, 30, .5],
     ['width', 'Width', 20, 70, 1], ['height', 'Visible height', 8, 55, .5], ['style', 'Lyric style', STYLES], ['wordByWord', 'Word highlighting', 'check'], ['estimateWords', 'Estimate word timing', 'check']]],
   ['Vinyl', [['rpm', 'Speed (rpm)', 10, 78, .1], ['labelFromCover', 'Cover on label', 'check'], ['labelColor', 'Plain label colour', 'color']]],

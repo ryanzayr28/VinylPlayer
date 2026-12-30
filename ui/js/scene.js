@@ -10,7 +10,10 @@ const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass;
+uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass, uArm;
+uniform vec4 uArmBox;          // x, y, width, height of the arm's cell on screen
+uniform vec3 uArmGrid;         // columns, rows, cells
+uniform vec2 uArmFrame;        // first of the two nearest angles, mix towards the next
 uniform mat3 uCoverH, uLabelH;
 uniform vec2 uSize;
 uniform float uAngle, uHasCover, uExposure, uWarmth, uVignette, uCoverGain, uHue, uSaturation, uContrast;
@@ -25,6 +28,12 @@ vec3 recolour(vec3 c){
   d = d * cos(uHue) + cross(vec3(.57735), d) * sin(uHue);
   d += grey - vec3(dot(grey + d, vec3(.213, .715, .072)));
   return clamp(grey + d * uSaturation, 0., 1.);
+}
+// One rendered angle of the tonearm, premultiplied.
+vec4 armCell(float i, vec2 local){
+  vec2 cell = vec2(mod(i, uArmGrid.x), floor(i / uArmGrid.x));
+  vec4 a = texture(uArm, (cell + clamp(local, .002, .998)) / uArmGrid.xy);
+  return vec4(recolour(a.rgb) * a.a, a.a);
 }
 void main(){
   vec2 st = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;   // 0..1, y down
@@ -51,6 +60,12 @@ void main(){
   float s = sin(uAngle), k = cos(uAngle);
   vec3 lab = lin(texture(uLabel, mat2(k, -s, s, k) * lu + .5).rgb) * light;
   c = mix(c, pow(clamp(lab, 0., 1.), vec3(1. / 2.2)), m.g);
+  vec2 al = (st - uArmBox.xy) / uArmBox.zw;
+  if (all(greaterThanEqual(al, vec2(0.))) && all(lessThanEqual(al, vec2(1.)))) {
+    vec4 arm = mix(armCell(uArmFrame.x, al), armCell(min(uArmFrame.x + 1., uArmGrid.z - 1.), al), uArmFrame.y);
+    vec3 rgb = arm.a > 0. ? clamp((arm.rgb / arm.a - .35) * uContrast + .35, 0., 1.) : vec3(0.);
+    c = mix(c, rgb, arm.a);
+  }
   // Stickers placed in front of everything get a fixed warm room tint.
   vec4 front = texture(uDecorTop, st);
   c = mix(c, front.rgb * recolour(vec3(.92, .80, .66)), front.a);
@@ -87,7 +102,7 @@ export async function createRoom(canvas) {
   gl.linkProgram(prog); gl.useProgram(prog);
   const u = (n) => gl.getUniformLocation(prog, n);
 
-  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((unit) => {
+  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((unit) => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -107,6 +122,20 @@ export async function createRoom(canvas) {
   (await Promise.all(['scene/plate.jpg', 'scene/light.png', 'scene/mask.png', 'scene/wall.png', 'scene/noglass.jpg'].map(load))).forEach((img, i) => upload([0, 1, 2, 5, 8][i], img));
   upload(4, labelCanvas(null));
 
+  // Tonearm: angles run from rest (over the arm rest) onto the outer groove (index `swing`) and in to the label.
+  const { angles, swing, box, cols, rows } = layout.arm;
+  let arm = angles[0];
+  const showArm = () => {
+    let i = angles.findIndex((a) => a <= arm);
+    i = i < 0 ? angles.length - 1 : Math.max(1, i);
+    const f = Math.min(1, Math.max(0, (angles[i - 1] - arm) / (angles[i - 1] - angles[i])));
+    gl.uniform2f(u('uArmFrame'), i - 1, f);
+  };
+  gl.uniform1i(u('uArm'), 9);
+  gl.uniform4f(u('uArmBox'), ...box); gl.uniform3f(u('uArmGrid'), cols, rows, angles.length);
+  showArm();
+  const armImage = await load('scene/arm.webp');
+
   let angle = 0, rpm = 100 / 3, cover = null, look = { labelFromCover: true, labelColor: '#4a6b45', showCover: true };
   const uAngle = u('uAngle'), uSize = u('uSize'), uHasCover = u('uHasCover');
   gl.uniform2f(u('uView'), REF_W, PAD);
@@ -121,6 +150,7 @@ export async function createRoom(canvas) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   };
+  uploadFlat(9, armImage);
   return {
     render,
     /** Posters on the wall, and stickers in front of everything (two full-frame canvases). */
@@ -128,6 +158,17 @@ export async function createRoom(canvas) {
     resize(w, h, dpr) {
       canvas.width = Math.round(w * Math.min(dpr, 2)); canvas.height = Math.round(h * Math.min(dpr, 2));
       gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(uSize, canvas.width, canvas.height); render();
+    },
+    /** Move the needle towards its place for this point in the song (null = back to rest). True while still moving. */
+    stepArm(progress, dt) {
+      const last = angles[angles.length - 1];
+      const target = progress == null ? angles[0] : angles[swing] + (last - angles[swing]) * progress;
+      const gap = target - arm;
+      // Small steps follow the song exactly; lifting on or off and seeking glide there.
+      const glide = Math.abs(gap) > 1.2;
+      arm = glide ? arm + Math.sign(gap) * Math.min(Math.abs(gap), 40 * dt) : target;
+      showArm();
+      return arm !== target;
     },
     spin(dt) { angle = (angle + dt * (rpm / 60) * Math.PI * 2) % (Math.PI * 2); },
     /** Live settings: lighting grade, record speed, label and cover. */
