@@ -64,6 +64,21 @@ async function applyWindow(patch = settings) {
   if ('onTop' in patch) await win.setAlwaysOnTop(settings.onTop);
   if ('fullscreen' in patch) await win.setFullscreen(settings.fullscreen);
 }
+let flashTimer = 0;
+function flash(message) {
+  const f = document.getElementById('flash');
+  f.textContent = message; f.classList.add('on');
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => f.classList.remove('on'), 2200);
+}
+/** "Wrong lyrics?": the next version the providers have for this song, as in GlassLyrics. */
+async function wrongLyrics() {
+  const b = document.getElementById('b-wrong');
+  if (!tauri || b.classList.contains('busy')) return;
+  b.classList.add('busy');
+  try { flash(await tauri.core.invoke('lyrics_next_version')); } catch (e) { flash(String(e)); }
+  b.classList.remove('busy');
+}
+document.getElementById('b-wrong').onclick = wrongLyrics;
 const toggleFull = () => update({ fullscreen: !settings.fullscreen });
 const togglePanel = (open = panel.hidden) => { panel.hidden = !open; wake(); };
 let idle = 0;
@@ -89,6 +104,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'F11') { e.preventDefault(); toggleFull(); }
   else if (e.key === 'Escape') { if (decor?.editing) decor.edit(false); else if (!panel.hidden) togglePanel(false); else if (settings.fullscreen) toggleFull(); }
   else if (e.key === ',' && e.ctrlKey) togglePanel();
+  else if (e.key.toLowerCase() === 'w' && !e.ctrlKey && !e.repeat) wrongLyrics();
   else if (e.key.toLowerCase() === 's' && !e.ctrlKey) {
     const all = Object.keys(STYLES);
     update({ style: all[(all.indexOf(settings.style) + 1) % all.length] });

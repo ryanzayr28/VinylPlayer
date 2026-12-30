@@ -56,6 +56,8 @@ struct App {
     query: Mutex<Option<TrackQuery>>,
     artwork: Mutex<Option<String>>,
     lyrics: Mutex<LyricsUpdate>,
+    /// Versions found for the current song by the "wrong lyrics" button: (song, versions).
+    versions: Mutex<Option<(String, Vec<Lyrics>)>>,
     /// Bumped on every track change so a late answer for an old song is dropped.
     generation: AtomicU64,
 }
@@ -206,6 +208,54 @@ fn choose_lyrics(app: AppHandle, index: usize) {
     }
 }
 
+fn same_version(a: &Lyrics, b: &Lyrics) -> bool {
+    if a.source_url.is_some() && a.source_url == b.source_url {
+        return true;
+    }
+    a.provider == b.provider && a.lines.len() == b.lines.len() && a.lines.first().map(|l| &l.text) == b.lines.first().map(|l| &l.text)
+}
+
+/// "Wrong lyrics": show the next version the providers returned for this song (wraps around) and remember it.
+/// Ported from GlassLyrics' lyrics.rs. Returns a short message.
+#[tauri::command]
+async fn lyrics_next_version(app: AppHandle) -> Result<String, String> {
+    let st = app.state::<App>();
+    let generation = st.generation.load(Ordering::SeqCst);
+    let q = st.query.lock().unwrap().clone().ok_or("Play something in Spotify first.")?;
+    let key = format!("{}|{}|{:?}", q.title, q.artist, q.duration_secs);
+    let cached = st.versions.lock().unwrap().as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone());
+    let versions = match cached {
+        Some(v) => v,
+        None => {
+            let (candidates, errors) = st.engine.search_all(&q).await;
+            let mut v: Vec<Lyrics> = Vec::new();
+            for c in candidates {
+                if !v.iter().any(|x| same_version(x, &c.lyrics)) {
+                    v.push(c.lyrics);
+                }
+            }
+            if v.is_empty() {
+                return Err(if errors.is_empty() { "No other version found.".into() } else { "Lyrics providers could not be reached.".into() });
+            }
+            *st.versions.lock().unwrap() = Some((key, v.clone()));
+            v
+        }
+    };
+    if st.generation.load(Ordering::SeqCst) != generation {
+        return Err("The song changed.".into());
+    }
+    let current = st.lyrics.lock().unwrap().lyrics.clone();
+    let shown = current.as_ref().and_then(|c| versions.iter().position(|v| same_version(v, c)));
+    if versions.len() == 1 && shown == Some(0) {
+        return Err("No other version found.".into());
+    }
+    let next = shown.map_or(0, |i| (i + 1) % versions.len());
+    let chosen = versions[next].clone();
+    st.cache.put_hit(&q, &chosen);
+    set_lyrics(&app, LyricsUpdate::found(chosen));
+    Ok(format!("Version {} of {}", next + 1, versions.len()))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -233,12 +283,13 @@ fn main() {
                 query: Mutex::new(None),
                 artwork: Mutex::new(None),
                 lyrics: Mutex::new(LyricsUpdate::status("idle")),
+                versions: Mutex::new(None),
                 generation: AtomicU64::new(0),
             });
             sys.set_enabled(true); // only after the state exists, so the first song is not missed
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![player_state, snapshot, choose_lyrics, glasslyrics_look])
+        .invoke_handler(tauri::generate_handler![player_state, snapshot, choose_lyrics, lyrics_next_version, glasslyrics_look])
         .run(tauri::generate_context!())
         .expect("error while running VinylPlayer");
 }
