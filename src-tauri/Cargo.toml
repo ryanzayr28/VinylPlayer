@@ -1,6 +1,6 @@
 [package]
 name = "vinylplayer"
-version = "0.9.2"
+version = "0.10.0"
 edition = "2021"
 
 [build-dependencies]
@@ -17,6 +17,7 @@ glasslyrics-sysmedia = { path = "../crates/sysmedia" }
 
 serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
+beat = { path = "../crates/beat" }
 
 [target.'cfg(windows)'.dependencies]
 glasslyrics-sysmedia = { path = "../crates/sysmedia", features = ["winrt"] }

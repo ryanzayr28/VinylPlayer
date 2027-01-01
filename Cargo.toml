@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["src-tauri", "crates/sysmedia"]
+members = ["src-tauri", "crates/sysmedia", "crates/beat"]
 
 [profile.release]
 opt-level = 3

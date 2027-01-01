@@ -2,6 +2,8 @@
 //! Spotify (via Windows media sessions) -> lyrics (GlassLyrics core) -> the room.
 //! The track-change and lookup rules are ported from GlassLyrics' playback.rs and lyrics.rs.
 
+mod audio;
+
 use base64::Engine as _;
 use glasslyrics_core::cache::{Cache, CacheEntry};
 use glasslyrics_core::engine::{Candidate, FindOutcome, LyricsEngine};
@@ -262,6 +264,7 @@ async fn lyrics_next_version(app: AppHandle) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
+        .manage(audio::Audio::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -293,7 +296,7 @@ fn main() {
             sys.set_enabled(true); // only after the state exists, so the first song is not missed
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![player_state, snapshot, choose_lyrics, lyrics_next_version, glasslyrics_look])
+        .invoke_handler(tauri::generate_handler![player_state, snapshot, choose_lyrics, lyrics_next_version, glasslyrics_look, audio::audio_listen])
         .run(tauri::generate_context!())
         .expect("error while running VinylPlayer");
 }

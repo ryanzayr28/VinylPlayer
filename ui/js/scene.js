@@ -1,10 +1,12 @@
 // The room is a path-traced still (render/room.py). Drawn live on top of it: the Spotify cover on the sleeve, the
 // turning record label and the user's own decorations, all lit with light captured by the same render.
+import { createCrowd, screenCanvas } from './party.js';
 
 /** Rooms: each has its own render in its own folder. `tint` is the room light on stickers placed in front. */
 export const ROOMS = {
   warm: { label: 'Warm Room', dir: 'scene/', tint: [.92, .80, .66] },
   rainy: { label: 'Rainy Midnight Listening Room', dir: 'scene/rainy/', rain: true, tint: [.60, .46, .36] },
+  disco: { label: 'Disco Mode', dir: 'scene/disco/', disco: true, tint: [.62, .34, .40] },
 };
 
 // The render is 16:9. Coordinates stay in the original 450x300 layout, with PAD extra on each side.
@@ -15,7 +17,10 @@ const VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass, uArm, uWindow;
+uniform sampler2D uPlate, uLight, uMask, uCover, uLabel, uWall, uDecorWall, uDecorTop, uNoGlass, uArm, uWindow, uCrowd, uLightL, uLightR;
+uniform float uDisco, uFlash, uClock, uLevel;
+uniform vec2 uPulse;           // flash on the left and on the right
+uniform vec3 uColL, uColR, uHueL, uHueR;
 uniform float uTime, uRain;
 uniform vec3 uTint;
 uniform vec4 uArmBox;          // x, y, width, height of the arm's cell on screen
@@ -99,13 +104,104 @@ vec3 rain(vec3 c, vec2 st, vec2 ref){
   return c;
 }
 
+// ---- Disco Mode ----
+// The render comes as three lights: a dim base, and white light from each side that is coloured here.
+const vec3 REF_L = vec3(1., .07, .36), REF_R = vec3(1., .27, .04);     // what the tonearm was rendered under
+vec3 shoulder(vec3 x){ return mix(x, .6 + .4 * (1. - exp(-(x - .6) / .4)), step(.6, x)); }
+vec3 srgb(vec3 c){ return pow(clamp(c, 0., 1.), vec3(1. / 2.2)); }
+
+const vec2 BALL = vec2(258.3, 41.7);
+const float BALL_R = 32.9;
+vec2 pic(float ix, float iy){ return vec2(ix / 1344. * (1600. / 3.) - (1600. / 3. - 450.) / 2., iy / 756. * 300.); }
+
+// One moving spotlight beam from a lamp.
+vec3 beam(vec2 ref, vec2 lamp, float angle, vec3 col, float power){
+  vec2 d = ref - lamp, dir = vec2(cos(angle), sin(angle));
+  float t = dot(d, dir), off = abs(d.x * dir.y - d.y * dir.x), width = 1.6 + max(t, 0.) * .115;
+  float body = exp(-pow(off / width, 2.)) * exp(-max(t, 0.) / 230.) * smoothstep(-2., 6., t);
+  float dust = .82 + .18 * sin(t * .09 - uClock * 2.3 + off * .35);
+  float lens = exp(-dot(d, d) / 14.);
+  return col * (body * dust * power + lens * (.25 + power)) + lens * power * .5;
+}
+
+// Spots of light thrown by the mirror ball, turning round it.
+vec3 wallDots(vec2 ref){
+  vec2 d = ref - BALL;
+  float r = length(d), a = atan(d.y, d.x) + uClock * .11;
+  float ring = floor(log(max(r, 1.)) * 9.), n = 46. + mod(ring, 3.) * 8.;
+  vec2 cell = vec2(a / 6.28318 * n, log(max(r, 1.)) * 9.);
+  vec2 f = fract(cell) - .5;
+  float h = hash(vec2(mod(floor(cell.x), n), ring));
+  float dot_ = smoothstep(.34, .12, length(f * vec2(1., 1.5))) * step(.45, h) * smoothstep(40., 75., r) * smoothstep(330., 120., r);
+  float twinkle = .6 + .4 * sin(uClock * 2. + h * 40.);
+  return mix(uHueL, uHueR, step(.72, h)) * dot_ * twinkle * (.20 + .55 * uFlash);
+}
+
+vec3 ballSparkle(vec2 ref){
+  vec2 d = ref - BALL;
+  float r = length(d);
+  vec3 warm = mix(uHueR, vec3(1., .85, .7), .45), c = vec3(0.);
+  if (r < BALL_R) {
+    vec3 n = vec3(d / BALL_R, sqrt(1. - r * r / (BALL_R * BALL_R)));
+    vec2 ll = vec2(atan(n.x, n.z) + uClock * .5, asin(n.y));
+    vec2 g = ll * vec2(9.5, 10.5);
+    float h = hash(floor(g));
+    float on_ = pow(max(0., sin(uClock * (1.5 + h * 3.) + h * 50.)), 12.);
+    vec2 f = fract(g) - .5;
+    c += mix(warm, mix(uHueL, uHueR, step(.5, h)), .5) * smoothstep(.55, .15, length(f)) * on_ * (.7 + uFlash) * step(.62, h);
+  }
+  float out_ = max(r - BALL_R, 0.);
+  c += warm * exp(-out_ / 14.) * (.05 + .20 * uFlash) * step(BALL_R * .9, r);
+  float a = atan(d.y, d.x) + uClock * .07;
+  float rays = pow(.5 + .5 * sin(a * 17. + sin(a * 5.) * 2.), 7.) * step(BALL_R, r) * exp(-out_ / 90.);
+  return c + warm * rays * (.07 + .22 * uFlash);
+}
+
+vec3 club(vec2 st, vec2 ref, float front){
+  // haze glowing behind the crowd, the ball's dots on the wall
+  float side = smoothstep(0., 450., ref.x);
+  vec3 haze = mix(uHueL, uHueR, side);
+  float band = exp(-pow((ref.y - 132.) / 40., 2.));
+  vec3 add = (haze * band * (.22 + .18 * uFlash + .06 * uLevel) + wallDots(ref)) * (1. - front);
+  return add;
+}
+vec3 dancers(vec3 c, vec2 st, vec2 ref, float front){
+  vec4 p = texture(uCrowd, st);
+  if (p.a <= 0.) return c;
+  float side = smoothstep(60., 390., ref.x);
+  vec3 near = mix(uHueL, uHueR, side);
+  float haze = p.g;
+  vec3 body = mix(vec3(.022, .004, .010), near * .26, haze) + near * uFlash * .04;
+  body += mix(uHueR, uHueL, side) * p.r * (1. - haze) * (.34 + .5 * uFlash);
+  body = mix(body, c, .06 + haze * .25);
+  return mix(c, body, p.a * (1. - front));
+}
+vec3 beams(vec2 ref, float front){
+  float t = uClock;
+  vec3 b = beam(ref, pic(294., 26.), .62 + .38 * sin(t * .55), uHueL, .26 + .55 * uPulse.x)
+         + beam(ref, pic(1243., 28.), 2.52 - .38 * sin(t * .55 + .7), uHueR, .26 + .55 * uPulse.y)
+         + beam(ref, pic(450., 153.), .95 + .55 * sin(t * .8 + 2.), uHueR, .17 + .46 * uPulse.y)
+         + beam(ref, pic(1068., 155.), 2.20 - .55 * sin(t * .8 + 4.), uHueL, .17 + .46 * uPulse.x);
+  return b * (1. - .78 * front);
+}
+
 void main(){
   vec2 st = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;   // 0..1, y down
   vec2 ref = st * vec2(uView.x, 300.) - vec2(uView.y, 0.);
   vec3 c = recolour(texture(uPlate, st).rgb);
+  vec3 shift = vec3(1.);       // how the lights now differ from those the arm and label were rendered under
+  float front = 0.;
+  if (uDisco > .5) {
+    vec3 base = lin(texture(uPlate, st).rgb), l = lin(texture(uLightL, st).rgb), r = lin(texture(uLightR, st).rgb);
+    vec3 now = shoulder(base + l * uColL + r * uColR);
+    shift = clamp((now + .006) / (shoulder(base + l * REF_L + r * REF_R) + .006), .35, 2.2);
+    c = recolour(srgb(now));
+    front = texture(uWindow, st).r;
+  }
   c = clamp((c - .35) * uContrast + .35, 0., 1.);
+  if (uDisco > .5) c += recolour(club(st, ref, front));
   float pane = texture(uWindow, st).r;
-  if (pane > 0. && uRain > 0.) c = mix(c, rain(c, st, ref), pane);
+  if (uDisco < .5 && pane > 0. && uRain > 0.) c = mix(c, rain(c, st, ref), pane);
   vec2 m = texture(uMask, st).rg;
   vec3 light = lin(recolour(texture(uLight, st).rgb)) / .8;
   // Posters and stickers on the wall: only where bare wall shows, so furniture and plants stay in front.
@@ -121,20 +217,38 @@ void main(){
   c = mix(c, paper, poster.a * wall.r);
   vec2 cu = map(uCoverH, ref);
   vec3 cover = lin(texture(uCover, cu).rgb) * light * uCoverGain + .004;
+  if (uDisco > .5) {           // a laptop screen gives its own light
+    vec3 shown = lin(texture(uCover, cu).rgb) * .85 * uCoverGain;
+    for (int i = 0; i < 2; i++) {
+      float top_ = i == 0 ? .088 : .330;
+      vec2 w = vec2((cu.x - .332) / .645, (cu.y - top_) / .212);
+      if (w.x > 0. && w.x < 1. && w.y > 0. && w.y < 1.) {
+        float n = floor((w.x + uClock * .12) * 110.);
+        float amp = (.18 + .8 * hash(vec2(n, float(i)))) * (.35 + .65 * uLevel);
+        if (abs(w.y - .5) * 2. < amp) shown = lin(i == 0 ? vec3(.25, .65, 1.) : vec3(1., .35, .55));
+        if (abs(w.x - .5) < .004) shown = vec3(.8);
+      }
+    }
+    cover = shown + .004;
+  }
   c = mix(c, pow(clamp(cover, 0., 1.), vec3(1. / 2.2)), m.r * uHasCover);
   vec2 lu = map(uLabelH, ref) - .5;
   float s = sin(uAngle), k = cos(uAngle);
   vec3 lab = lin(texture(uLabel, mat2(k, -s, s, k) * lu + .5).rgb) * light;
-  c = mix(c, pow(clamp(lab, 0., 1.), vec3(1. / 2.2)), m.g);
+  c = mix(c, pow(clamp(lab * shift, 0., 1.), vec3(1. / 2.2)), m.g);
   vec2 al = (st - uArmBox.xy) / uArmBox.zw;
   if (all(greaterThanEqual(al, vec2(0.))) && all(lessThanEqual(al, vec2(1.)))) {
     vec4 arm = mix(armCell(uArmFrame.x, al), armCell(min(uArmFrame.x + 1., uArmGrid.z - 1.), al), uArmFrame.y);
     vec3 rgb = arm.a > 0. ? clamp((arm.rgb / arm.a - .35) * uContrast + .35, 0., 1.) : vec3(0.);
-    c = mix(c, rgb, arm.a);
+    c = mix(c, srgb(lin(rgb) * shift), arm.a);
+  }
+  if (uDisco > .5) {           // dancers behind the booth, then the beams and the ball's glitter in the air
+    c = dancers(c, st, ref, front);
+    c += recolour(beams(ref, front) + ballSparkle(ref));
   }
   // Stickers placed in front of everything get a fixed room tint.
-  vec4 front = texture(uDecorTop, st);
-  c = mix(c, front.rgb * recolour(uTint), front.a);
+  vec4 top_ = texture(uDecorTop, st);
+  c = mix(c, top_.rgb * recolour(uTint), top_.a);
   // Live grading (Lighting settings).
   c *= uExposure;
   c *= vec3(1. + .10 * uWarmth, 1., 1. - .18 * uWarmth);
@@ -168,7 +282,7 @@ export async function createRoom(canvas) {
   gl.linkProgram(prog); gl.useProgram(prog);
   const u = (n) => gl.getUniformLocation(prog, n);
 
-  const textures = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((unit) => {
+  const textures = [...Array(14).keys()].map((unit) => {
     const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -184,6 +298,8 @@ export async function createRoom(canvas) {
   };
   ['uPlate', 'uLight', 'uMask', 'uCover', 'uLabel', 'uWall', 'uDecorWall', 'uDecorTop', 'uNoGlass'].forEach((n, i) => gl.uniform1i(u(n), i));
   gl.uniform1i(u('uArm'), 9); gl.uniform1i(u('uWindow'), 10);
+  gl.uniform1i(u('uCrowd'), 11); gl.uniform1i(u('uLightL'), 12); gl.uniform1i(u('uLightR'), 13);
+  const crowd = createCrowd(REF_W);
   upload(4, labelCanvas(null));
 
   // Tonearm: angles run from rest (over the arm rest) onto the outer groove (index `swing`) and in to the label.
@@ -200,12 +316,15 @@ export async function createRoom(canvas) {
   async function loadRoom(name) {
     const r = ROOMS[name];
     const next = (await import(`../${r.dir}layout.js`)).default;
-    const files = ['plate.jpg', 'light.png', 'mask.png', 'wall.png', 'arm.webp', r.rain ? 'plate.jpg' : 'noglass.jpg', ...(r.rain ? ['window.png'] : [])];
+    const files = ['plate.jpg', 'light.png', 'mask.png', 'wall.png', 'arm.webp', r.rain || r.disco ? 'plate.jpg' : 'noglass.jpg',
+      ...(r.rain ? ['window.png'] : []), ...(r.disco ? ['front.png', 'lightL.jpg', 'lightR.jpg'] : [])];
     const images = await Promise.all(files.map((f) => load(r.dir + f)));
     if (wanted !== name) return;       // switched again while loading
-    const [plate, light, mask, wall, armImage, noglass, pane] = images;
+    const [plate, light, mask, wall, armImage, noglass, pane, lightL, lightR] = images;
     upload(0, plate); upload(1, light); upload(2, mask); upload(5, wall); upload(8, noglass);
     if (pane) upload(10, pane); else upload(10, document.createElement('canvas'));
+    if (lightL) { upload(12, lightL); upload(13, lightR); }
+    gl.uniform1f(u('uDisco'), r.disco ? 1 : 0);
     gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, textures[9]);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, armImage);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -220,19 +339,24 @@ export async function createRoom(canvas) {
     gl.uniform4f(u('uArmBox'), ...box); gl.uniform3f(u('uArmGrid'), cols, rows, angles.length);
     gl.uniform3f(u('uTint'), ...r.tint);
     showArm();
+    surfaces();
     return true;
   }
-  wanted = 'warm';
-  await loadRoom('warm');
-
   let angle = 0, rpm = 100 / 3, cover = null, look = { labelFromCover: true, labelColor: '#4a6b45', showCover: true };
   const uAngle = u('uAngle'), uSize = u('uSize'), uHasCover = u('uHasCover');
   gl.uniform2f(u('uView'), REF_W, PAD);
   const render = () => { gl.uniform1f(uAngle, angle); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   const surfaces = () => {
     upload(4, labelCanvas(look.labelFromCover ? cover : null, look.labelColor));
-    gl.uniform1f(uHasCover, cover && look.showCover ? 1 : 0);
+    // In the club the cover is shown on the laptop's screen, which is on whether or not there is a cover.
+    const disco = !!ROOMS[room]?.disco;
+    if (disco) upload(3, screenCanvas(look.showCover ? cover : null));
+    else if (cover) upload(3, cover);
+    gl.uniform1f(uHasCover, disco || (cover && look.showCover) ? 1 : 0);
   };
+  wanted = 'warm';
+  await loadRoom('warm');
+
   // Full-frame canvases are sampled without mipmaps, which would be rebuilt on every drag step.
   const uploadFlat = (unit, image) => {
     gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
@@ -253,6 +377,15 @@ export async function createRoom(canvas) {
     },
     /** Seconds, for the rain. Returns true if the room shown has moving weather. */
     weather(seconds) { gl.uniform1f(u('uTime'), seconds % 3600); return !!ROOMS[room].rain; },
+    /** One moment of Disco Mode's lights (see party.js), with the dancers if wanted. */
+    party(show, withCrowd) {
+      gl.uniform3f(u('uColL'), ...show.left); gl.uniform3f(u('uColR'), ...show.right);
+      gl.uniform3f(u('uHueL'), ...show.leftHue); gl.uniform3f(u('uHueR'), ...show.rightHue);
+      gl.uniform1f(u('uFlash'), show.flash); gl.uniform2f(u('uPulse'), ...show.pulse);
+      gl.uniform1f(u('uClock'), show.clock % 3600); gl.uniform1f(u('uLevel'), show.level);
+      const people = withCrowd ? crowd.draw(show.motion, show.energy, show.hit) : document.createElement('canvas');
+      uploadFlat(11, people);
+    },
     /** Posters on the wall, and stickers in front of everything (two full-frame canvases). */
     setDecor(wall, front) { uploadFlat(6, wall); uploadFlat(7, front); render(); },
     resize(w, h, dpr) {
@@ -287,7 +420,6 @@ export async function createRoom(canvas) {
     async setCover(url) {
       const img = url ? await load(url).catch(() => null) : null;
       cover = img;
-      if (img) upload(3, img);
       surfaces(); render();
     },
   };

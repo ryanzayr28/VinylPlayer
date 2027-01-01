@@ -12,6 +12,7 @@ opt = lambda k, d: int(args[args.index(k) + 1]) if k in args else d
 WIDTH, SAMPLES, DRAFT = opt('--width', 1800), opt('--samples', 220), '--draft' in args
 THEME = args[args.index('--theme') + 1] if '--theme' in args else 'warm'
 RAINY = THEME == 'rainy'
+DISCO = THEME == 'disco'
 shade = None
 random.seed(4); rng = np.random.default_rng(4)
 
@@ -233,27 +234,34 @@ def quad(name, corners, material):
     return link(bpy.data.objects.new(name, me))
 
 # ---------------------------------------------------------------- room
-box('wall', (16, .2, 10), (0, WALL_Y + .1, 1.5), M_WALL, bevel=0)
+if not DISCO:
+    box('wall', (16, .2, 10), (0, WALL_Y + .1, 1.5), M_WALL, bevel=0)
 if RAINY:   # darker, polished desk that catches the lamps
     M_TABLE = wood('desk', (.010, .0028, .0012), (.045, .012, .004), (.12, .036, .011), coat=.7, rough=(.16, .3))
+if DISCO:
+    M_TABLE = wood('booth', (.012, .003, .0015), (.055, .014, .005), (.14, .042, .013), coat=.6, rough=(.2, .34))
 box('table', (13, 3.2, .2), (0, WALL_Y - 1.62, -.1), M_TABLE, bevel=.018)
 
 # album sleeve on its ledge (the cover face is re-textured live by the app)
-size = 1.1; base = on_table(94, 250)
-base_sleeve = base.copy()
-tilt, yaw = math.radians(-5), math.radians(7)    # turned a little towards the camera
-from mathutils import Euler
-R = Euler((tilt, 0, yaw)).to_matrix()
-turn = Euler((0, 0, yaw))
-box('ledge', (size + .2, .22, .075), base + Vector((0, 0, .0375)), M_OAK, bevel=.012, rot=turn)
-box('ledge lip', (size + .2, .03, .03), base + turn.to_matrix() @ Vector((0, -.085, .088)), M_OAK, bevel=.008, rot=turn)
-foot = base + Vector((0, .0, .076))
-body = box('sleeve', (size, .04, size), foot + R @ Vector((0, 0, size / 2)), M_CARD, bevel=.006, rot=(tilt, 0, yaw))
-cover_corners = [foot + R @ Vector((sx * (size / 2 - .006), -.0215, sz)) for sx, sz in [(-1, .006), (1, .006), (1, size - .006), (-1, size - .006)]]
-M_COVER = image_mat('cover', COVER, .34, .45)
-quad('cover face', cover_corners, M_COVER)
+if not DISCO:
+    size = 1.1; base = on_table(94, 250)
+    base_sleeve = base.copy()
+    tilt, yaw = math.radians(-5), math.radians(7)    # turned a little towards the camera
+    from mathutils import Euler
+    R = Euler((tilt, 0, yaw)).to_matrix()
+    turn = Euler((0, 0, yaw))
+    box('ledge', (size + .2, .22, .075), base + Vector((0, 0, .0375)), M_OAK, bevel=.012, rot=turn)
+    box('ledge lip', (size + .2, .03, .03), base + turn.to_matrix() @ Vector((0, -.085, .088)), M_OAK, bevel=.008, rot=turn)
+    foot = base + Vector((0, .0, .076))
+    body = box('sleeve', (size, .04, size), foot + R @ Vector((0, 0, size / 2)), M_CARD, bevel=.006, rot=(tilt, 0, yaw))
+    cover_corners = [foot + R @ Vector((sx * (size / 2 - .006), -.0215, sz)) for sx, sz in [(-1, .006), (1, .006), (1, size - .006), (-1, size - .006)]]
+    M_COVER = image_mat('cover', COVER, .34, .45)
+    quad('cover face', cover_corners, M_COVER)
 
 # turntable
+BEFORE_DECK = set(scene.collection.objects)
+if DISCO:   # silver deck on a black base
+    M_WALNUT, M_CREAM = grainy('black base', (.012, .010, .011), .3, 200, .1, Coat_Weight=.3), metal('silver deck', (.48, .44, .43), .3)
 tc = on_table(255, 205); tc.z = 0
 for dx in (-.55, .55):
     for dy in (-.40, .40):
@@ -331,6 +339,16 @@ cyl('led', .0095, .007, l, led, bevel=.002, steps=24)
 for i, u in enumerate((327, 338)):
     p = Vector((tc.x + (.57 if i == 0 else .64), tc.y - .42, DECK))
     cyl('button', .019, .016, p, M_ALU, bevel=.004, steps=40)
+
+DECK_MATRIX = Matrix()
+if DISCO:   # move the whole turntable to where the booth wants it, a little smaller
+    deck_root = link(bpy.data.objects.new('turntable', None))
+    DECK_SCALE = Vector((.86, .74, .86))
+    deck_root.scale = DECK_SCALE
+    deck_root.location = Vector((-.62, -.56, 0)) - Vector((tc.x * DECK_SCALE.x, tc.y * DECK_SCALE.y, 0))
+    for o in set(scene.collection.objects) - BEFORE_DECK - {deck_root}:
+        if o.parent is None: o.parent = deck_root
+    DECK_MATRIX = Matrix.LocRotScale(deck_root.location, None, DECK_SCALE)
 
 M_LEAF = [grainy(f'leaf{i}', c, .42, 60, .25, Coat_Weight=.25) for i, c in enumerate([(.030, .085, .018), (.055, .125, .022), (.018, .052, .016)])]
 M_STEM = grainy('stem', (.055, .06, .018), .6, 80, .2)
@@ -557,11 +575,16 @@ bg = world.node_tree.nodes['Background']; bg.inputs['Color'].default_value = (.1
 
 if RAINY:
     exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rainy.py')).read())
+CLUB = None
+if DISCO:
+    CLUB = dict(globals())
+    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'disco.py')).read(), CLUB)
 
 # ---------------------------------------------------------------- camera and render
 cam = bpy.data.cameras.new('cam'); cam.lens = F * 36 / VIEW_W; cam.sensor_width = 36; cam.sensor_fit = 'HORIZONTAL'
 cam.shift_y = -(150 - HOR) / VIEW_W
 cam.dof.use_dof = True; cam.dof.focus_distance = rc.y - CAM_Y; cam.dof.aperture_fstop = .55
+if DISCO: cam.dof.focus_distance = 5.4
 co = link(bpy.data.objects.new('cam', cam)); co.location = (0, CAM_Y, H); co.rotation_euler = (math.radians(90), 0, 0); scene.camera = co
 
 scene.render.engine = 'CYCLES'
@@ -588,7 +611,7 @@ SWING = [float(a) for a in np.linspace(40, 9.5, 12)][:-1]
 PLAY = [float(a) for a in np.linspace(9.5, -18.6, 29)]
 ARM_ANGLES = SWING + PLAY
 
-def arm_frames(cols=8):
+def arm_frames(cols=8, finish='post.py'):
     """arm.png: one cell per angle, transparent except where the arm, or its shadow, changes the picture."""
     import subprocess
     from PIL import Image, ImageFilter
@@ -602,7 +625,7 @@ def arm_frames(cols=8):
     k = W_ / VIEW_W
     x0, x1 = int((min(p[0] for p in pts) + PAD - 9) * k), int((max(p[0] for p in pts) + PAD + 9) * k)
     y0, y1 = int((min(p[1] for p in pts) - 7) * k), int((max(p[1] for p in pts) + 11) * k)
-    finish_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'post.py')
+    finish_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), finish)
     def post(src, dst):
         subprocess.run([sys.executable, finish_, src, dst], check=True)
         return Image.open(dst).convert('RGB').crop((x0, y0, x1, y1))
@@ -628,6 +651,23 @@ def arm_frames(cols=8):
     atlas.save(os.path.join(OUT, 'arm.webp'), quality=92, alpha_quality=100, method=6)
     r.use_border = False; pose(0)
     return {'box': [x0 / W_, y0 / H_, cw / W_, ch / H_], 'cols': cols, 'rows': rows, 'angles': ARM_ANGLES, 'swing': len(SWING)}
+
+label_quad = [DECK_MATRIX @ Vector((rc.x + sx * R_LAB, rc.y + sy * R_LAB, top + .0017)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
+
+def homography(dst):
+    """Screen (reference px) -> texture uv, for a quad given bottom-left, bottom-right, top-right, top-left."""
+    A, b = [], []
+    for (x, y), (u, v) in zip(dst, [(0, 1), (1, 1), (1, 0), (0, 0)]):
+        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
+        A.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
+    h = np.append(np.linalg.solve(A, b), 1).reshape(3, 3)
+    return [float(v) for v in h.T.ravel()]   # column-major for WebGL
+
+if DISCO:
+    for name in ('px', 'render', 'arm_frames', 'homography', 'cy', 'scene', 'world', 'cam', 'label_quad'):
+        CLUB[name] = globals()[name]
+    CLUB['render_all']()
+    sys.exit(0)
 
 if not (GLASS_ONLY or DRAFT):
     for o in ARM: o.hide_render = True
@@ -700,7 +740,6 @@ def whiten(m):
     b.inputs['Base Color'].default_value = (.8, .8, .8, 1); b.inputs['Coat Weight'].default_value = 0
     b.inputs['Roughness'].default_value = .8
 for m in (M_COVER, M_LABEL, M_WALL): whiten(m)
-label_quad = [Vector((rc.x + sx * R_LAB, rc.y + sy * R_LAB, top + .0017)) for sx, sy in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
 for o in LID: o.hide_render = True
 cy.samples = max(48, SAMPLES // 3)
 scene.view_settings.view_transform = 'Standard'; scene.view_settings.look = 'None'; scene.view_settings.exposure = 0
@@ -727,15 +766,6 @@ if LID:
 else:                                       # no lid in this room: leave the lid channel empty
     wall = Image.open(os.path.join(OUT, 'wall.png')).convert('RGB').getchannel('R')
     Image.merge('RGB', (wall, Image.new('L', wall.size), wall)).save(os.path.join(OUT, 'wall.png'))
-
-def homography(dst):
-    """Screen (reference px) -> texture uv, for a quad given bottom-left, bottom-right, top-right, top-left."""
-    A, b = [], []
-    for (x, y), (u, v) in zip(dst, [(0, 1), (1, 1), (1, 0), (0, 0)]):
-        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
-        A.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
-    h = np.append(np.linalg.solve(A, b), 1).reshape(3, 3)
-    return [float(v) for v in h.T.ravel()]   # column-major for WebGL
 
 with open(os.path.join(OUT, 'layout.js'), 'w') as f:
     f.write('// Written by render/room.py\nexport default ' + json.dumps({

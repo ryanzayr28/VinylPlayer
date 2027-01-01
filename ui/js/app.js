@@ -1,6 +1,7 @@
 // The room fills the window, follows Spotify, and is adjusted from the settings panel.
 import { createRoom, REF_W, REF_H } from './scene.js';
 import { createDecor } from './decor.js';
+import { createShow } from './party.js';
 import { settings, onChange, update, hasSaved, fromGlassLyrics, buildPanel, safeFont, upgrade, DEFAULT_FONT, STYLES } from './settings.js';
 
 const stage = document.getElementById('stage');
@@ -11,7 +12,7 @@ const room = await createRoom(document.getElementById('room'));
 let view = null, styleLyrics = () => {}, decor = null;
 
 // Where the lyrics sit on each room's wall (percent of the scene), and how big they are there.
-const WALL = { warm: { x: 14, y: 7, width: 1, height: 1, size: 1 }, rainy: { x: 15, y: 15.8, width: .55, height: .68, size: .62 } };
+const WALL = { warm: { x: 14, y: 7, width: 1, height: 1, size: 1 }, rainy: { x: 15, y: 15.8, width: .55, height: .68, size: .62 }, disco: { x: 10, y: 14, width: .55, height: .68, size: .62 } };
 
 /** Cover the whole window (no black bars) and keep the lyrics inside the visible part. */
 function fit() {
@@ -34,24 +35,40 @@ function fit() {
 
 let playing = false, raf = 0, last = 0;
 let songProgress = () => null; // 0..1 through the song, or null when nothing is loaded
+const lightShow = createShow();
+let listening = false;
+/** Listen to the PC's sound only while the disco room is on screen and something is playing. */
+async function listenForBeats() {
+  const want = settings.room === 'disco' && playing && !document.hidden;
+  if (want === listening) return;
+  listening = want;
+  let real = false;
+  if (tauri) {
+    try { real = await tauri.core.invoke('audio_listen', { on: want }); } catch (e) { flash(`Could not listen for the beat: ${e}`); }
+  }
+  lightShow.simulate(want && !real);
+}
 function frame(t) {
   const dt = Math.min(.1, (t - last) / 1000);
   const raining = room.weather(t / 1000) && settings.rain > 0;
-  // Rain alone (music paused) is drawn at half rate to go easy on the GPU.
-  if (!playing && raining && dt < .03 && !armMoving) { raf = requestAnimationFrame(frame); return; }
+  const disco = room.name === 'disco';
+  // Rain or idle dancers alone (music paused) are drawn at half rate to go easy on the GPU.
+  if (!playing && (raining || disco) && dt < .03 && !armMoving) { raf = requestAnimationFrame(frame); return; }
   last = t;
   if (playing) room.spin(dt);
   armMoving = room.stepArm(songProgress(), dt);
+  if (disco) room.party(lightShow.update(dt, playing, settings), settings.crowd);
   room.render();
-  raf = playing || armMoving || raining ? requestAnimationFrame(frame) : 0;
+  raf = playing || armMoving || raining || disco ? requestAnimationFrame(frame) : 0;
 }
 let armMoving = false;
-/** No animation loop at all while hidden, or (in a room without weather) while paused. */
+/** No animation loop at all while hidden, or (in a room where nothing moves by itself) while paused. */
 function animate() {
+  listenForBeats();
   if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
 }
 function setPlaying(p) { playing = p; animate(); }
-document.addEventListener('visibilitychange', animate);
+document.addEventListener('visibilitychange', () => animate());
 
 function apply() {
   const s = settings, css = (k, v) => lyricsEl.style.setProperty(k, v);
@@ -187,6 +204,7 @@ async function live() {
   styleLyrics();
   await listen('lyrics-update', show);
   await listen('artwork', (url) => room.setCover(url));
+  await listen('audio-beat', (b) => lightShow.hear(b));
   startClockSync(clock, onClock);
   const now = await invoke('snapshot');
   await room.setCover(now.artwork);

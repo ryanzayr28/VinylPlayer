@@ -1,0 +1,10 @@
+[package]
+name = "beat"
+version = "0.1.0"
+edition = "2021"
+description = "Finds the beat in whatever the PC is playing (WASAPI loopback). Nothing is recorded or sent anywhere."
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.18"

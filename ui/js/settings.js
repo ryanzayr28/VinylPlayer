@@ -4,7 +4,7 @@ const SERIF = '"Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Geo
 export const STYLES = { rise_word: 'Rise & word glow', rise_glow: 'Rise & glow', word_lift: 'Word lift', plain_sweep: 'Plain sweep', shimmer: 'Shimmer sweep' };
 
 export const DEFAULTS = {
-  room: 'warm', rain: .7,
+  room: 'warm', rain: .7, flash: .6, colorBeats: 8, crowd: true,
   brightness: 1, warmth: 0, vignette: .15, hue: 0, saturation: 1, contrast: 1,
   font: DEFAULT_FONT, fontSize: 1, weight: 700, color: '#fff8ee', otherColor: '#fff1de', prevOpacity: .16, nextOpacity: .42, activeOpacity: 1, glow: .7, glowColor: '#ffb066',
   letterSpacing: -.012, lineHeight: 1.18, align: 'left', x: 0, y: 0, width: 38, height: 26.5,
@@ -120,8 +120,11 @@ export function fromGlassLyrics(g) {
   return true;
 }
 
+// Controls that only one room has.
+const ONLY_IN = { rain: 'rainy', flash: 'disco', colorBeats: 'disco', crowd: 'disco' };
 const CONTROLS = [
-  ['Room theme', [['room', 'Room', { warm: 'Warm Room', rainy: 'Rainy Midnight Listening Room' }], ['rain', 'Rain', 0, 1, .05]]],
+  ['Room theme', [['room', 'Room', { warm: 'Warm Room', rainy: 'Rainy Midnight Listening Room', disco: 'Disco Mode' }], ['rain', 'Rain', 0, 1, .05],
+    ['flash', 'Beat flicker', 0, 1, .05], ['colorBeats', 'Change colours', { 4: 'Every 4 beats', 8: 'Every 8 beats', 16: 'Every 16 beats', 32: 'Every 32 beats', 0: 'Never' }], ['crowd', 'Dancing crowd', 'check']]],
   ['Lighting', [['brightness', 'Brightness', .4, 1.4, .01], ['warmth', 'Warmth', -1, 1, .05], ['vignette', 'Edge shadow', 0, .8, .01]]],
   ['Room colour', [['hue', 'Hue shift', -180, 180, 1], ['saturation', 'Saturation', 0, 2, .02], ['contrast', 'Contrast', .6, 1.5, .01]]],
   ['Wall lyrics', [['font', 'Font', { [DEFAULT_FONT]: 'SF Pro Display', [SERIF]: 'Editorial serif' }], ['fontSize', 'Size', .6, 1.6, .02], ['weight', 'Weight', 100, 900, 50],
@@ -142,6 +145,7 @@ export function buildPanel(panel, { importGlass, close, extra }) {
   const refresh = () => {
     presets.value = activeName();
     for (const [k, i] of Object.entries(inputs)) {
+      if (ONLY_IN[k]) i.parentElement.hidden = settings.room !== ONLY_IN[k];
       if (i.type === 'checkbox') i.checked = settings[k];
       else {
         if (i.tagName === 'SELECT' && ![...i.options].some((o) => o.value === String(settings[k]))) i.add(new Option('From GlassLyrics', settings[k]));
@@ -154,7 +158,7 @@ export function buildPanel(panel, { importGlass, close, extra }) {
       let input;
       if (a === 'check') input = h('input', { type: 'checkbox', onchange: (e) => update({ [key]: e.target.checked }) });
       else if (a === 'color') input = h('input', { type: 'color', oninput: (e) => update({ [key]: e.target.value }) });
-      else if (typeof a === 'object') input = h('select', { onchange: (e) => update({ [key]: e.target.value }) }, ...Object.entries(a).map(([v, t]) => new Option(t, v)));
+      else if (typeof a === 'object') input = h('select', { onchange: (e) => update({ [key]: typeof DEFAULTS[key] === 'number' ? Number(e.target.value) : e.target.value }) }, ...Object.entries(a).map(([v, t]) => new Option(t, v)));
       else input = h('input', { type: 'range', min: a, max: b, step: c, oninput: (e) => update({ [key]: Number(e.target.value) }) });
       inputs[key] = input;
       return h('label', {}, label, input);

@@ -3,6 +3,8 @@ Rust + Tauri 2, room path-traced in Blender (16:9), with the cover and record la
 
 Controls: move the mouse to show the buttons (settings, full screen, minimize, close). F11 or double-click toggles full screen, Esc leaves it, Ctrl+, opens settings, S changes the lyric style, W (or the circular-arrows button) tries the next lyric version when the lyrics are wrong. Drag the picture to move the window.
 The tonearm follows the song, from the outer groove to the label.
+Disco Mode: lights and dancers follow the beat of the PC's sound output (WASAPI loopback, analysed in memory only;
+`crates/beat`). Render with `python render/room.py out --theme disco`.
 Each room keeps its own settings, posters and stickers. Changes are saved to the chosen preset automatically.
 Rooms (Settings > Room theme): the Warm Room, and the Rainy Midnight Listening Room with animated rain on the window (`python render/room.py out --theme rainy`, files go to ui/scene/rainy).
 Settings: lighting, room colour (hue, saturation, contrast), lyrics, vinyl, sleeve, window and presets. The font is GlassLyrics' stack: SF Pro Display if installed on the PC (Apple does not allow bundling it), otherwise Inter.
